@@ -545,9 +545,16 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d9360cdfc880bf04da0348774a90c168, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::NPC
-  NPCName: {fileID: 0}
-  id: 0
-  NPC_Name: 
+  questContainer: {fileID: 11400000, guid: 01790a89c3455cf4d895dc3a3c5d157d, type: 2}
+  acceptEntryPoint:
+    Container: {fileID: 11400000, guid: d8538b3cae947d341add0ba6e8b2751e, type: 2}
+    entryId: Entry
+  reportEntryPoint:
+    Container: {fileID: 11400000, guid: d8538b3cae947d341add0ba6e8b2751e, type: 2}
+    entryId: END
+  NPCName: {fileID: 7331628040617289397}
+  id: 1
+  NPC_Name: "\uAD00\uB9AC\uC790"
 --- !u!1 &2223320458900171690
 GameObject:
   m_ObjectHideFlags: 0
@@ -2896,3 +2903,15 @@ RectTransform:
     type: 3}
   m_PrefabInstance: {fileID: 7939236993028911716}
   m_PrefabAsset: {fileID: 0}
+--- !u!114 &7331628040617289397 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 834002799257294033, guid: 959dd03003cc6ad478d736fce8a7f7c3,
+    type: 3}
+  m_PrefabInstance: {fileID: 7939236993028911716}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f4688fdb7df04437aeb418b961361dc5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 

@@ -1,15 +1,12 @@
 
 public class EnemyBeingExecuteState : EnemyState
 {
-    private bool isExecuted;
-
     public EnemyBeingExecuteState(Enemy enemy, EnemyStateMachine stateMachine) : base(enemy, stateMachine) { }
 
     public override bool CanInterrupted => false;
 
     public override void Enter()
     {
-        isExecuted = false;
         enemy.Motor.Stop();
         enemy.Motor.StopKnockback();
         enemy.Combat.CancelAttack();
@@ -25,14 +22,15 @@ public class EnemyBeingExecuteState : EnemyState
     /// <summary>
     /// 인살 종료 시 PlayerExecution이 호출
     /// </summary>
-    public void ExecutionFinished()
+    public void ExecutionFinished(bool completed)
     {
-        if (isExecuted) return;
-        isExecuted = true;
+        if (completed && enemy.Stats.ProcessDeathblow()) return;
 
-        bool isLive = enemy.Stats.ProcessDeathblow();
+        enemy.Sense.Alert(Player.LocalPlayer.transform.position);
 
-        if (!isLive && stateMachine.CurrentState == this)
+        if (enemy.Stats.IsHealthDepleted || enemy.Stats.IsPostureBroken)
+            stateMachine.TransitionTo(stateMachine.EnemyGroggyState);
+        else
             stateMachine.TransitionTo(stateMachine.EnemyGroundedState);
     }
 }

@@ -38,7 +38,6 @@ public class Player : MonoBehaviour
 
 
     public PlayerStateMachine StateMachine { get; private set; }
-    public InventoryManager Inventory { get; private set; }
 
 
 
@@ -75,6 +74,9 @@ public class Player : MonoBehaviour
             InjectBasicStats();
             WireSystem();
 
+            if (DataManager.Instance.PlayerData != null)
+                Stats.RestoreHealth(DataManager.Instance.PlayerData.currentHp - Stats.CurrentHp);
+
             OnLocalPlayerSpawned?.Invoke(this);
         }
     }
@@ -83,12 +85,11 @@ public class Player : MonoBehaviour
     private void CreateSystem()
     {
         StateMachine = new PlayerStateMachine(this);
-        Inventory = new InventoryManager();
     }
 
     private void InjectBasicStats()
     {
-        PlayerData playerData = DataManager.Instance.Server_PlayerData;
+        PlayerData playerData = DataManager.Instance.PlayerData;
         if (playerData != null)
         {
             Stats.LoadPlayerData(playerData);
@@ -105,15 +106,12 @@ public class Player : MonoBehaviour
         Stats.OnPostureBroken += HandlePostureBroken;
         Stats.OnDeath += HandleDeath;
 
-        Inventory.OnEquipmentChanged += Stats.UpdateEquipmentStats;
-
     }
 
 
     /// <summary>
     /// 실제로 데미지를 입었을 때
     /// </summary>
-    /// <param name="result"></param>
     private void HandleDamageReceived(DamageResult result)
     {
         if (Stats.IsDead || Stats.IsInvincible) return;
@@ -143,7 +141,6 @@ public class Player : MonoBehaviour
     /// <summary>
     /// 카메라를 기준으로 이동방향 가져오기
     /// </summary>
-    /// <returns></returns>
     public Vector3 GetDesiredMoveDirection()
     {
         Transform camTransform = Camera.main.transform;
@@ -165,7 +162,9 @@ public class Player : MonoBehaviour
             TargetingSystem.UpdateTargetSwitch(InputHandler.LookInput.x);
         }
 
+        Motor.HandleGroundCheck();
         StateMachine?.Update();
+        Motor.ApplyMovement();
     }
 
     private void OnDestroy()
@@ -190,9 +189,6 @@ public class Player : MonoBehaviour
             Stats.OnPostureBroken -= HandlePostureBroken;
 
         }
-
-        if (Inventory != null)
-            Inventory.OnEquipmentChanged -= Stats.UpdateEquipmentStats;
 
     }
 }

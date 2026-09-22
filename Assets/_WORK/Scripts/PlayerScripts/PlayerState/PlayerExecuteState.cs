@@ -5,6 +5,9 @@ using UnityEngine;
 /// </summary>
 public class PlayerExecuteState : PlayerState
 {
+    private Enemy executedTarget;
+    private bool restoreLockOn;
+
     public PlayerExecuteState(Player player, PlayerStateMachine stateMachine) : base(player, stateMachine) { }
 
     public override bool UseRootMotion => true;
@@ -20,11 +23,14 @@ public class PlayerExecuteState : PlayerState
             return;
         }
 
+        executedTarget = requested.Value.Target;
+        restoreLockOn = player.TargetingSystem.CurrentTarget is Enemy target && target == executedTarget;
         player.SetInvincible(true);
         player.Combat.ForceResetAttackState();
         player.Motor.SetMovement(Vector3.zero);
-
         player.Motor.StopKnockback();
+
+
         player.Execution.OnExecuteEnd -= HandleExecutionCompleted;
         player.Execution.OnExecuteEnd += HandleExecutionCompleted;
 
@@ -46,12 +52,18 @@ public class PlayerExecuteState : PlayerState
     private void HandleExecutionCompleted()
     {
         if (stateMachine.CurrentState == this)
+        {
+            if (restoreLockOn && executedTarget != null && !executedTarget.IsDead)
+                player.TargetingSystem.SelectTarget(executedTarget);
             stateMachine.TransitionTo(stateMachine.PlayerGroundedState);
+        }
     }
 
     public override void Exit()
     {
         player.Execution.OnExecuteEnd -= HandleExecutionCompleted;
+        executedTarget = null;
+        restoreLockOn = false;
         player.SetInvincible(false);
     }
 }

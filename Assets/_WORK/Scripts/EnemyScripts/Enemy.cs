@@ -55,6 +55,12 @@ public class Enemy : MonoBehaviour, ITargetable, ILockOnCameraProfileProvider
         StateMachine = new EnemyStateMachine(this);
     }
 
+    private void Start()
+    {
+        if (StateMachine.CurrentState == null)
+            StateMachine.TransitionTo(StateMachine.EnemyGroundedState);
+    }
+
     private void OnEnable()
     {
         Stats.OnDamage += HandleDamage;
@@ -85,6 +91,10 @@ public class Enemy : MonoBehaviour, ITargetable, ILockOnCameraProfileProvider
 
         if (Stats.IsDead || Stats.IsHealthDepleted || Stats.IsPostureBroken) return;
 
+        if (result.Request.Attacker != null)
+        {
+            Sense.Alert(result.Request.Attacker.transform.position);
+        }
         StateMachine.CurrentState?.OnHit(result);
     }
 

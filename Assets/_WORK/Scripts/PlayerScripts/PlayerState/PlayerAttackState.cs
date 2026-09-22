@@ -1,10 +1,11 @@
 using UnityEngine;
+using SoundEffectManager;
 public enum AttackPhase { WindUp,Active, Recovery}
 
 public class PlayerAttackState : PlayerState
 {
     // 적에게 패링당했을 때 반동 시간
-    private const float DeflectReboundDuration = 0.35f;
+    private float DeflectReboundDuration => Mathf.Max(CombatSettings.Current.ParriedRecoveryDuration, CombatSettings.Current.ParriedMoveDuration);
 
     private AttackData currentAttackData;
     private AttackPhase currentPhase;
@@ -15,6 +16,7 @@ public class PlayerAttackState : PlayerState
     private bool hasBufferedGuard;
 
     public override bool UseRootMotion => !isRebounding;
+    public AttackData CurrentAttackData => currentAttackData;
 
     public PlayerAttackState(Player player, PlayerStateMachine stateMachine) : base(player, stateMachine) { }
 
@@ -106,14 +108,14 @@ public class PlayerAttackState : PlayerState
             player.Combat.PlayerAttackStart();
 
             if (SoundManager.Instance != null)
-                SoundManager.Instance.PlaySFXAtPoint(SfxKeys.Attack, player.Combat.CurrentWeapon.transform.position);
+                SoundManager.Instance.Play(SfxKeys.Attack, player.Combat.CurrentWeapon.transform.position);
         }
-        else if (currentPhase == AttackPhase.Active && nTime >= currentAttackData.RecoveryStartTime)
+        if (currentPhase == AttackPhase.Active && nTime >= currentAttackData.RecoveryStartTime)
         {
             currentPhase = AttackPhase.Recovery;
             player.Combat.PlayerAttackEnd();
         }
-        else if (currentPhase == AttackPhase.Recovery && nTime >= 1.0f)
+        if (currentPhase == AttackPhase.Recovery && nTime >= 1.0f)
         {
             stateMachine.TransitionTo(stateMachine.PlayerGroundedState);
         }

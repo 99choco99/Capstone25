@@ -3,15 +3,15 @@ using UnityEngine;
 
 public class PlayerGuardState : PlayerState
 {
-    private const float ParryTime = 0.2f;       // 첫 입력의 패링 판정 창: 약 12프레임
-    private const float SecondParryTime = 0.1f; // 빠른 재입력: 약 6프레임
-    private const float MinParryTime = 0.067f;  // 세 번째 재입력: 약 4프레임
-    private const float SpamResetTime = 0.5f;   // 이 시간 동안 재입력이 없으면 첫 창으로 복구
-    private const float GuardLockTime = 0.12f;  // 이 동안 제자리에 멈춘다
+    private float ParryTime => CombatSettings.Current.ParryWindow;       // 첫 입력의 패링 판정 창: 약 12프레임
+    private float SecondParryTime => CombatSettings.Current.SecondParryWindow; // 빠른 재입력: 약 6프레임
+    private float MinParryTime => CombatSettings.Current.ThirdParryWindow;  // 세 번째 재입력: 약 4프레임
+    private float SpamResetTime => CombatSettings.Current.ParrySpamResetTime;   // 이 시간 동안 재입력이 없으면 첫 창으로 복구
+    private float GuardLockTime => CombatSettings.Current.GuardInputLockTime;  // 이 동안 제자리에 멈춘다
 
     private float guardTimer;
     private float currentParryTime;   // 연타 페널티가 반영된 실제 패링 창
-    private float lastGuardPressTime = -10f;
+    private float lastGuardPressTime = float.NegativeInfinity;
     private int spamCount = 0;             // 연타 횟수
 
 
@@ -31,12 +31,18 @@ public class PlayerGuardState : PlayerState
                 player.AnimatorController.PlayReaction(AnimHash.Parry, 0.03f);
                 player.Motor.StopKnockback();
                 HitReactionTimer = 0f;
-                spamCount = 0;
-                lastGuardPressTime = -10f;
+                spamCount = -1; // 다음 새 입력은 첫 패링 창을 사용합니다. 이전 입력 시각은 재사용하지 않습니다.
                 guardTimer = currentParryTime + 0.001f;
                 return;
             case DefenseType.NormalGuard:
-                player.AnimatorController.PlayReaction(AnimHash.GuardHit, 0.03f);
+                // 공격 강도에 맞춰 작은 가드 반동과 크게 버티는 동작을 구분합니다.
+                int guardAnim = result.Request.KnockBackLevel switch
+                {
+                    KnockBackLevel.Medium => AnimHash.GuardHit2,
+                    KnockBackLevel.Heavy => AnimHash.GuardHit3,
+                    _ => AnimHash.GuardHit
+                };
+                player.AnimatorController.PlayReaction(guardAnim, 0.03f);
                 GuardKnockBack(result);
                 return;
             default:
@@ -52,17 +58,25 @@ public class PlayerGuardState : PlayerState
         HitReactionTimer = 0f;
         player.Motor.StopKnockback();
 
-        if (Time.unscaledTime - lastGuardPressTime > SpamResetTime) spamCount = 0;
-        else spamCount++;
-        lastGuardPressTime = Time.unscaledTime;
-
-        currentParryTime = spamCount switch
+        currentParryTime = 0f;
+        float pressedTime = player.InputHandler.LastGuardPressedTime;
+        if (pressedTime > lastGuardPressTime)
         {
-            0 => ParryTime,
-            1 => SecondParryTime,
-            2 => MinParryTime,
-            _ => 0f
-        };
+            if (pressedTime - lastGuardPressTime > SpamResetTime) spamCount = 0;
+            else spamCount++;
+            lastGuardPressTime = pressedTime;
+
+            float parryTime = spamCount switch
+            {
+                0 => ParryTime,
+                1 => SecondParryTime,
+                2 => MinParryTime,
+                _ => 0f
+            };
+
+            // 복귀 시점이 아닌 실제 입력 시점부터 계산합니다. 오래 누른 가드는 일반 가드입니다.
+            currentParryTime = Mathf.Max(0f, parryTime - (Time.unscaledTime - pressedTime));
+        }
 
         player.Motor.SetMovement(Vector3.zero);
         player.AnimatorController.ForceStopLocomotion();
@@ -114,7 +128,7 @@ public class PlayerGuardState : PlayerState
     {
         KnockbackSpec knockback = KnockBackPolicy.DefenderKnockBack(result);
 
-        HitReactionTimer = knockback.Duration;
+        HitReactionTimer = Mathf.Max(knockback.Duration, CombatSettings.Current.GuardRecoveryDuration);
         player.Motor.StartKnockback(result.HitDirection, knockback);
     }
 

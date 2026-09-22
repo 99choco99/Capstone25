@@ -15,6 +15,7 @@ public class PlayerInputHandler : MonoBehaviour
     public float Scroll { get; private set; }
     public bool SprintInput { get; private set; }
     public bool GuardInput { get; private set; }
+    public float LastGuardPressedTime { get; private set; } = float.NegativeInfinity;
 
 
     public event Action OnInteractionPressed;
@@ -23,11 +24,9 @@ public class PlayerInputHandler : MonoBehaviour
 
     //UI EnterAction
     public event Action OnEscapePressed;
-    public event Action OnInventoryPressed;
     public event Action OnProfilePressed;
     public event Action OnSettingPressed;
     public event Action OnQuestPressed;
-    public event Action OnDialogueNextPressed;
 
     private void Awake()
     {
@@ -36,6 +35,7 @@ public class PlayerInputHandler : MonoBehaviour
 
     public void SwitchToGameplayMode()
     {
+        if (!PlayerInput.isActiveAndEnabled) return;
         PlayerInput.SwitchCurrentActionMap("Player");
         OnCursorStateChanged?.Invoke(false);
         ClearAllInputs();
@@ -56,6 +56,8 @@ public class PlayerInputHandler : MonoBehaviour
         MoveInput = Vector3.zero;
         MoveAmount = 0f;
         SprintInput = false; GuardInput = false;
+        LastGuardPressedTime = float.NegativeInfinity;
+        Buffer.Clear();
     }
 
 
@@ -84,6 +86,7 @@ public class PlayerInputHandler : MonoBehaviour
         if (context.started)
         {
             GuardInput = true;
+            LastGuardPressedTime = Time.unscaledTime;
             Buffer.AddCommand(ActionCommand.Guard);
         }
         else if (context.canceled)
@@ -130,10 +133,8 @@ public class PlayerInputHandler : MonoBehaviour
 
     /* ==================== UI Events =================*/
     public void OnEscape(InputAction.CallbackContext context) { if (context.performed) OnEscapePressed?.Invoke(); }
-    public void OnInventory(InputAction.CallbackContext context) { if (context.performed) OnInventoryPressed?.Invoke(); }
     public void OnPlayerProfile(InputAction.CallbackContext context) { if (context.performed) OnProfilePressed?.Invoke(); }
     public void OnSetting(InputAction.CallbackContext context) { if (context.performed) OnSettingPressed?.Invoke(); }
     public void OnQuestList(InputAction.CallbackContext context) { if (context.performed) OnQuestPressed?.Invoke(); }
 
-    public void OnDialogueNext(InputAction.CallbackContext context) { if (context.performed) OnDialogueNextPressed?.Invoke(); }
 }
