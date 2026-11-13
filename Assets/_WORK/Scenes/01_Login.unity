@@ -204,7 +204,7 @@ MonoBehaviour:
       m_Calls:
       - m_Target: {fileID: 1076579395}
         m_TargetAssemblyTypeName: TitleScreenManager, Assembly-CSharp
-        m_MethodName: OnDismissErrorClick
+        m_MethodName: OnCloseErrorButtonClick
         m_Mode: 1
         m_Arguments:
           m_ObjectArgument: {fileID: 0}
@@ -905,17 +905,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5e1e21600b95e2b46bf304ceec165ac8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TitleScreenManager
-  StartButton: {fileID: 367648570}
   ContinueButton: {fileID: 840000000000000005}
-  OptionsButton: {fileID: 840000000000000015}
-  QuitButton: {fileID: 840000000000000024}
   MenuGroup: {fileID: 840000000000000002}
-  TitleCanvas: {fileID: 1291455392}
-  ContinueButtonGroup: {fileID: 840000000000000012}
   ErrorPopupObj: {fileID: 556533283}
   StatusText: {fileID: 626032416}
-  NewGameConfirmationObj: {fileID: 840000000000000031}
-  CancelNewGameButton: {fileID: 840000000000000054}
+  NewGamePopupObj: {fileID: 840000000000000031}
 --- !u!4 &1076579396
 Transform:
   m_ObjectHideFlags: 0
@@ -1515,7 +1509,6 @@ GameObject:
   - component: {fileID: 840000000000000005}
   - component: {fileID: 840000000000000006}
   - component: {fileID: 840000000000000007}
-  - component: {fileID: 840000000000000012}
   m_Layer: 5
   m_Name: ContinueButton
   m_TagString: Untagged
@@ -1776,18 +1769,6 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
---- !u!225 &840000000000000012
-CanvasGroup:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 840000000000000003}
-  m_Enabled: 1
-  m_Alpha: 0.45
-  m_Interactable: 0
-  m_BlocksRaycasts: 1
-  m_IgnoreParentGroups: 0
 --- !u!1 &840000000000000013
 GameObject:
   m_ObjectHideFlags: 0
