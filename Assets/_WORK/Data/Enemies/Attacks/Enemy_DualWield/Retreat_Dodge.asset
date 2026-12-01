@@ -17,22 +17,17 @@ MonoBehaviour:
   impactLevel: 0
   type: 0
   deflectResponse: 1
-  NextComboAttack: {fileID: 11400000, guid: d6bb974606b74de1b5bae79a6dd30dfe, type: 2}
+  NextComboAttack: {fileID: 0}
   NextComboStartFrame: 38
-  ResistWindUpHit: 0
+  WindUpResistanceStartFrame: -1
   animationClip: {fileID: 7400000, guid: ded2014e1dfaa8d41b3951b12781e0c5, type: 2}
-  AfterHit: 1
-  AfterGuard: 1
-  AfterParry: 1
-  AfterMiss: 1
   ResponseOpportunityDuration: 0
   animationStateName: Retreat
   animationSpeed: 1
   totalFrames: 42
   activeStartFrame: 30
   recoveryStartFrame: 30
-  hasHitWindow: 0
-  playbackSpeed:
+  playSpeed:
     serializedVersion: 2
     m_Curve:
     - serializedVersion: 3
@@ -84,18 +79,14 @@ MonoBehaviour:
     m_PostInfinity: 2
     m_RotationOrder: 4
   maxDistance: 1.9
-  weight: 28
-  selectionContexts: 19
-  attackCooldown: 5.5
+  attackWeight: 28
+  allowedSituations: 11
   RequireContactForCombo: 0
-  Followup: 1
-  minDistance: 0.65
-  GuardComboAttack: {fileID: 0}
-  ParryComboAttack: {fileID: 0}
+  minStartDistance: 0.65
+  NextAttackIfBlocked: {fileID: 0}
+  NextAttackIfParried: {fileID: 0}
   preferredStartDistance: 0.9
-  startDistanceTolerance: 0.1
+  startRangeMargin: 0.1
   retreatDistance: 3.8796699
-  retreatMotionDistance: 1.342
-  patternRole: 6
-  RetreatObservationDuration: 1.5
-  RetreatObservationMaximumDuration: 3
+  retreatClipDistance: 1.342
+  patternType: 6

@@ -1,4 +1,4 @@
-﻿public class PlayerStateMachine
+public class PlayerStateMachine
 {
     //==============상태들==============
     public PlayerGroundedState PlayerGroundedState { get; private set; } // 움직임 상태
@@ -13,13 +13,6 @@
 
     public PlayerStunState PlayerStunState { get; private set; }
     public PlayerDeadState PlayerDeadState { get; private set; }
-    //==============변수들==============
-    public PlayerAttackData RequestedAttackData { get; set; }
-
-    /// <summary>
-    /// 판정된 인살 정보를 ExecuteState에 전달
-    /// </summary>
-    private DeathblowPlan? requestedDeathblowPlan;
 
     public PlayerState CurrentState { get; private set; } // 현재 상태
 
@@ -49,22 +42,10 @@
         nextState.Enter();
     }
 
-    /// <summary>실행용으로 방금 판정한 계획을 같은 호출에서 인살 상태에 전달합니다.</summary>
-    internal void EnterDeathblow(in DeathblowPlan plan)
-    {
-        requestedDeathblowPlan = plan;
-        TransitionTo(PlayerExecuteState);
-    }
+    internal void EnterAttack(PlayerAttackData attack) => PlayerAttackState.EnterWith(attack);
 
-    /// <summary>
-    /// 인살 계획 가져오기(초기화도겸)
-    /// </summary>
-    internal DeathblowPlan? TakeDeathblowPlan()
-    {
-        DeathblowPlan? plan = requestedDeathblowPlan;
-        requestedDeathblowPlan = null;
-        return plan;
-    }
+    /// <summary>실행용으로 방금 판정한 계획을 같은 호출에서 인살 상태에 전달합니다.</summary>
+    internal void EnterDeathblow(in DeathblowPlan plan) => PlayerExecuteState.EnterWith(plan);
 
     public void Update() => CurrentState?.Update();
 }

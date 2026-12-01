@@ -12,7 +12,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d3003779860b4be6a654ada7da7493af, type: 3}
   m_Name: PressureContact
   m_EditorClassIdentifier: Assembly-CSharp::AttackImpactProfile
-  OverrideKnockback: 1
   Knockback:
     DirectHit:
       Distance: 1.05
@@ -67,7 +66,6 @@ MonoBehaviour:
       m_RotationOrder: 4
   ContactSeparationDistanceLimit: -1
   GuardMotion: 2
-  ForceHeavyRebound: 0
   UseHeavyDefenseFeedback: 0
   OverrideReactionSettings: 0
   Reaction:

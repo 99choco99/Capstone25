@@ -118,7 +118,7 @@ public class CombatCamera : MonoBehaviour
         if (player != null)
             player.InputHandler.OnCursorStateChanged -= HandleCursorState;
 
-        SetCameraInputEnabled(allowOrbitInput: false, forceResetInput: true);
+        SetCameraInputEnabled(false, true);
     }
 
     private void OnDestroy()
@@ -154,7 +154,7 @@ public class CombatCamera : MonoBehaviour
     private void HandleCursorState(bool isUIOpen)
     {
         inputController.enabled = !isUIOpen;
-        SetCameraInputEnabled(!player.IsLockOn, forceResetInput: true);
+        SetCameraInputEnabled(!player.IsLockOn, true);
     }
 
     /// <summary>플레이어의 카메라 조작을 켜거나 끄고 forceResetInput으로 이전 입력을 지우기도 함.</summary>
@@ -314,6 +314,6 @@ public class CombatCamera : MonoBehaviour
         cinemachineCam.ForceCameraPosition(outputPosition, outputRotation);
         orbitalFollow.HorizontalAxis.CancelRecentering();
         orbitalFollow.VerticalAxis.CancelRecentering();
-        SetCameraInputEnabled(player == null || !player.IsLockOn, forceResetInput: true);
+        SetCameraInputEnabled(player == null || !player.IsLockOn, true);
     }
 }

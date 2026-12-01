@@ -12,23 +12,22 @@ public abstract class EnemyState : State
     /// <summary>
     /// Hit 으로 끊길 수 있는 상태인가
     /// </summary>
-    public virtual bool CanInterrupted => true;
+    public virtual bool CanEnterHitState => true;
 
     /// <summary>
     /// 피격시 상태 처리
     /// </summary>
     public virtual void OnHit(in DamageResult result)
     {
-        if (!CanInterrupted)
+        if (!CanEnterHitState)
             return;
 
-        if (stateMachine.CurrentState == stateMachine.EnemyHitState)
-        {
-            stateMachine.EnemyHitState.RestartHit(result);
-            return;
-        }
+        stateMachine.EnemyHitState.EnterOrRestart(result);
+    }
 
-        stateMachine.EnemyHitState.SetHitData(result);
-        stateMachine.TransitionTo(stateMachine.EnemyHitState);
+    protected void StopActionMotion()
+    {
+        enemy.Motor.Stop();
+        enemy.Motor.StopKnockback();
     }
 }

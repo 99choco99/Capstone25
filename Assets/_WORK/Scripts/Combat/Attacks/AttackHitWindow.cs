@@ -15,9 +15,13 @@ public sealed class AttackHitWindow
     [InspectorName("사용 무기")] public WeaponSlot weapon;
     [InspectorName("판정 시작 프레임"), Min(0f)] public float startFrame;
     [InspectorName("판정 종료 프레임"), Min(0f)] public float endFrame;
-    [InspectorName("체력 피해 배율"), Min(0f)] public float damageMultiplier = 1f;
-    [InspectorName("체간 피해 배율"), Min(0f)] public float postureMultiplier = 1f;
+    [Tooltip("이 타격창의 체력·체간 피해에 함께 적용합니다. 예: 0.5는 각각 절반입니다.")]
+    [InspectorName("타격 피해 배율"), Min(0f)] public float damageMultiplier = 1f;
 
-    public bool Includes(float frame, WeaponSlot slot) => frame >= startFrame && frame < endFrame
-        && (weapon == WeaponSlot.Any || weapon == slot);
+    internal bool IsValid => startFrame >= 0f && endFrame > startFrame && !float.IsInfinity(endFrame);
+
+    internal bool UsesWeaponSlot(WeaponSlot slot) => weapon == WeaponSlot.Any || weapon == slot;
+
+    public bool Includes(float frame, WeaponSlot slot) =>
+        IsValid && frame >= startFrame && frame < endFrame && UsesWeaponSlot(slot);
 }

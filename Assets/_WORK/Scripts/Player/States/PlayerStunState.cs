@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 
 /// <summary>
 /// 체간 붕괴 상태
@@ -16,11 +16,8 @@ public class PlayerStunState : PlayerState
     public override void Enter()
     {
         stateTimer = 0f;
-        player.Motor.SetMovement(Vector3.zero);
-
-        player.Motor.StopKnockback();
-        player.Combat.EndAttack();
-        player.AnimatorController.PlayActionInFixedTime(AnimHash.Stun, StunTransitionDuration);
+        StopActionMotion();
+        player.AnimatorController.PlayActionInSeconds(AnimHash.Stun, StunTransitionDuration);
     }
 
     public override void Update()

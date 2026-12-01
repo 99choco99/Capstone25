@@ -8,7 +8,7 @@ public class TargetingUI : MonoBehaviour
 
     private TargetingSystem targetingSystem;
     private BossDeathblow bossDeathblow;
-    private UnityEngine.Camera mainCamera;
+    private Camera mainCamera;
 
     private void Awake()
     {
@@ -40,7 +40,7 @@ public class TargetingUI : MonoBehaviour
     private void LateUpdate()
     {
         if (mainCamera == null)
-            mainCamera = UnityEngine.Camera.main;
+            mainCamera = Camera.main;
 
         if (targetingSystem == null || mainCamera == null)
         {

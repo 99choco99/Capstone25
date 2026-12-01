@@ -5,6 +5,7 @@ using UnityEngine;
 /// </summary>
 public class PlayerExecuteState : PlayerState
 {
+    private DeathblowPlan? nextPlan;
     private Enemy lockOnTargetToRestore;
 
     public PlayerExecuteState(Player player, PlayerStateMachine stateMachine) : base(player, stateMachine) { }
@@ -12,21 +13,26 @@ public class PlayerExecuteState : PlayerState
     //정렬중에 바뀌지 않도록
     public override bool UseRootMotion => !player.Execution.IsAligning;
 
+    internal void EnterWith(in DeathblowPlan plan)
+    {
+        nextPlan = plan;
+        stateMachine.TransitionTo(this);
+    }
+
     public override void Enter()
     {
-        if (stateMachine.TakeDeathblowPlan() is not DeathblowPlan plan)
+        if (nextPlan is not DeathblowPlan plan)
         {
             stateMachine.TransitionTo(stateMachine.PlayerGroundedState);
             return;
         }
+        nextPlan = null;
 
         Enemy lockedTarget = player.TargetingSystem.CurrentTarget;
         lockOnTargetToRestore = lockedTarget != null && lockedTarget == plan.Target ? plan.Target : null;
 
         player.SetInvincible(true);
-        player.Combat.EndAttack();
-        player.Motor.SetMovement(Vector3.zero);
-        player.Motor.StopKnockback();
+        StopActionMotion();
 
         player.Execution.OnExecuteEnd += HandleExecutionEnded;
 
@@ -45,8 +51,7 @@ public class PlayerExecuteState : PlayerState
             return;
         }
 
-        stateMachine.RequestedAttackData = player.Combat.FirstAttackData;
-        stateMachine.TransitionTo(stateMachine.PlayerAttackState);
+        stateMachine.EnterAttack(player.Combat.FirstAttackData);
     }
 
     /// <summary>

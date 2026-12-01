@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using SoundEffectManager;
 
@@ -7,210 +9,168 @@ using SoundEffectManager;
 public class EnemyCombat : MonoBehaviour, IWeaponOwner, IDefenser
 {
     private Enemy owner;
+    private EnemyData data;
 
     public Faction OwnerFaction => Faction.EnemyTeam;
-    public bool HasProcessedTarget(IDamageable target) => CurrentAttack != null && !CurrentAttack.HasSeparateHitWindows
-        && hitTargets.HasProcessedTarget(target);
     public EnemyAttackData CurrentAttack { get; private set; }
-    private DefenseType currentDefense;
-    private int defenseAttackVersion;
 
     /// <summary>
     /// TargetingUI는 이 값이 true인 동안 적 위에 경고를 표시
     /// </summary>
     public bool IsSpecialAttack { get; private set; }
 
-    private EnemyData data;
-
     private Weapon[] weapons;
-    private int[] weaponHitWindows;
-    private HitTargetTracker[] windowHitTargets = System.Array.Empty<HitTargetTracker>();
-    // 같은 대상을 중복 타격하지 않도록 기록
-    private readonly HitTargetTracker hitTargets = new();
+    private AttackHitWindow[] hitWindowByWeapon;
+    private int checkingWindowIndex = -1;
+    // 같은 대상을 타격 구간별로 중복 타격하지 않도록 기록 (단일 타격창은 0번 인덱스 사용)
+    private readonly List<HashSet<IDamageable>> hitTargetsByWindow = new();
+
+    private DefenseType currentDefense;
+    private int defenseVersion;
+    internal bool HasPlannedDefense => currentDefense != DefenseType.None
+        && owner.AttackObserver.IsCurrentAttack(defenseVersion);
 
     private void Awake()
     {
         owner = GetComponent<Enemy>();
         data = GetComponent<EnemyStats>().Data;
         weapons = GetComponentsInChildren<Weapon>();
-        weaponHitWindows = new int[weapons.Length];
-        System.Array.Fill(weaponHitWindows, -1);
+        hitWindowByWeapon = new AttackHitWindow[weapons.Length];
     }
+
+    //============ 공격 준비와 타격창 ============
 
     /// <summary>새 공격을 시작할 때 공격 원본 데이터를 등록</summary>
     public void SetAttackData(EnemyAttackData attackData)
     {
-        owner.Motor.StopAttackPressure();
+        CloseAttackHitWindow();
+
         CurrentAttack = attackData;
-        hitTargets.Clear();
-        if (attackData != null && attackData.HasSeparateHitWindows)
+        while (hitTargetsByWindow.Count < attackData.HitWindowCount)
+            hitTargetsByWindow.Add(new HashSet<IDamageable>());
+
+        ClearHitTargets();
+
+        IsSpecialAttack = attackData.Type != AttackType.Normal;
+        owner.Motor.BeginAttackReach(attackData);
+        if (attackData.HasHitWindow)
         {
-            if (windowHitTargets.Length < attackData.hitWindows.Length)
-            {
-                int previousLength = windowHitTargets.Length;
-                System.Array.Resize(ref windowHitTargets, attackData.hitWindows.Length);
-                for (int i = previousLength; i < windowHitTargets.Length; i++)
-                    windowHitTargets[i] = new HitTargetTracker();
-            }
-            foreach (HitTargetTracker targets in windowHitTargets)
-                targets.Clear();
-            System.Array.Fill(weaponHitWindows, -1);
-        }
-        IsSpecialAttack = attackData != null && attackData.Type != AttackType.Normal;
-        if (attackData != null && attackData.HasHitWindow)
             foreach (Weapon weapon in weapons)
-                if (weapon.HitGroup == attackData.HitGroup && weapon.ReadCurrentHitPoints())
-                    weapon.RememberHitPoints();
+                if (weapon.WeaponGroup == attackData.WeaponGroup)
+                    weapon.ResetHitPoints();
+        }
     }
+
+    /// <summary>
+    /// 피격정보 초기화
+    /// </summary>
+    private void ClearHitTargets()
+    {
+        foreach (var targets in hitTargetsByWindow)
+            targets.Clear();
+    }
+
+    /// <summary>각 무기의 판정을 update 시키는 함수</summary>
+    internal void UpdateAttackHits(float previousFrame, float currentFrame)
+    {
+        EnemyAttackData attack = CurrentAttack;
+        if (attack == null || !attack.HasHitWindow || currentFrame <= previousFrame)
+            return;
+
+        previousFrame = Mathf.Max(0f, previousFrame);
+        bool soundPlayed = false;
+        for (int weaponIndex = 0; weaponIndex < weapons.Length; weaponIndex++)
+        {
+            Weapon weapon = weapons[weaponIndex];
+            if (weapon.WeaponGroup != attack.WeaponGroup || !weapon.ReadCurrentHitPoints())
+                continue;
+
+            AttackHitWindow hitWindow = attack.GetHitWindow(currentFrame, weapon.Slot);
+            UpdateHitWindowEffects(weaponIndex, hitWindow, ref soundPlayed);
+            if (!CheckWeaponHitWindows(weapon, attack, previousFrame, currentFrame))
+                return;
+
+            weapon.RememberHitPoints();
+        }
+    }
+
+    /// <summary>
+    /// 검 잔상과 휘두르는 소리를 타격창에 맞추는 함수
+    /// </summary>
+    private void UpdateHitWindowEffects(int weaponIndex, AttackHitWindow hitWindow, ref bool soundPlayed)
+    {
+        if (hitWindow == hitWindowByWeapon[weaponIndex])
+            return;
+
+        hitWindowByWeapon[weaponIndex] = hitWindow;
+        Weapon weapon = weapons[weaponIndex];
+        weapon.CloseHitWindow();
+        if (hitWindow == null)
+            return;
+                
+        weapon.OpenHitWindow();
+        if (!soundPlayed && SoundManager.Instance != null)
+            SoundManager.Instance.Play(SfxKeys.Attack, transform.position);
+        soundPlayed = true;
+    }
+
+    /// <summary>
+    /// 무기 판정 처리 검사
+    /// </summary>
+    private bool CheckWeaponHitWindows(Weapon weapon, EnemyAttackData attack, float previousFrame, float currentFrame)
+    {
+        for (int index = 0; index < attack.hitWindows.Length; index++)
+        {
+            AttackHitWindow window = attack.hitWindows[index];
+            if (window == null || !window.IsValid || !window.UsesWeaponSlot(weapon.Slot))
+                continue;
+
+            checkingWindowIndex = index;
+            weapon.CheckHitWindow(previousFrame, currentFrame, window.startFrame, window.endFrame);
+            // 접촉 처리 중 반동이나 공격 교체로 창이 닫혔다면, 남은 창과 다른 손도 검사하지 않는다.
+            if (checkingWindowIndex < 0)
+                return false;
+            checkingWindowIndex = -1;
+        }
+        return true;
+    }
+
+    //============ 무기 접촉 처리 ============
+
+    public bool HasProcessedTarget(IDamageable target) =>
+        checkingWindowIndex >= 0 && hitTargetsByWindow[checkingWindowIndex].Contains(target);
 
     /// <summary>
     /// 무기가 상대에게 닿았을 때 데미지 파이프라인 시작점
     /// </summary>
-    public void OnWeaponHit(
-        IDamageable target,
-        Collider targetCollider,
-        Weapon weapon,
-        Vector3 hitPoint)
+    public void OnWeaponHit(IDamageable target, Collider targetCollider, Weapon weapon, Vector3 hitPoint)
     {
-        if (CurrentAttack == null || target == null || targetCollider == null || weapon == null)
+        if (CurrentAttack == null || checkingWindowIndex < 0 || target == null || targetCollider == null || weapon == null)
             return;
 
+        AttackHitWindow window = CurrentAttack.hitWindows[checkingWindowIndex];
         Vector3 hitDirection = targetCollider.transform.position - transform.position;
+        DamageRequest request = new DamageRequest(weapon, CurrentAttack, hitPoint, hitDirection, 1f, window.damageMultiplier);
 
-        HitTargetTracker targets = hitTargets;
-        float healthScale = 1f, postureScale = 1f;
-        if (CurrentAttack.HasSeparateHitWindows)
-        {
-            int weaponIndex = System.Array.IndexOf(weapons, weapon);
-            int windowIndex = weaponIndex >= 0 ? weaponHitWindows[weaponIndex] : -1;
-            if (windowIndex < 0)
-                return;
-            AttackHitWindow window = CurrentAttack.hitWindows[windowIndex];
-            targets = windowHitTargets[windowIndex];
-            healthScale = window.damageMultiplier;
-            postureScale = window.postureMultiplier;
-        }
-        DamageRequest request = DamageRequest.AttackDamage(weapon, CurrentAttack, hitPoint, hitDirection,
-            attackerScale: owner.Stats.DamageMultiplier, healthScale: healthScale, postureScale: postureScale);
-
-        if (targets.RequestDamage(target, request, out DamageResult result))
-        {
-            IsSpecialAttack = false;
-
-            Player playerTarget = targetCollider.GetComponentInParent<Player>();
-            owner.Motor.RecordAttackContact(playerTarget, result);
-            if (KnockBackPolicy.CanApplyAttackPressure(result))
-                owner.Motor.StartAttackPressure(playerTarget, result);
-            else
-                owner.Motor.StopAttackPressure();
-
-            if (HitStopManager.Instance != null)
-                HitStopManager.Instance.HitStop(result);
-
-            owner.StateMachine?.CurrentState?.HandleAttackAccepted(result);
-
-            //넉백
-            if (result.IsParryRebound && !owner.Stats.IsDead
-                && !owner.Stats.IsHealthDepleted && !owner.Stats.IsPostureBroken && !owner.IsBeingExecuted)
-                owner.Motor.StartKnockback(-result.HitDirection, KnockBackPolicy.AttackerKnockBack(result));
-        }
-    }
-
-
-    /// <summary>
-    /// 피해를 적용하기 전에 방어 가능한지 확인하는 함수
-    /// </summary>
-    public DefenseType DecideDefense(in DamageRequest request)
-    {
-        // 가드 모션이 남아 있어도 다른 공격에는 이전 방어 판정을 적용하지 않습니다.
-        if (currentDefense == DefenseType.None
-            || !owner.AttackObserver.IsCurrentAttack(request.Attacker, defenseAttackVersion))
-            return DefenseType.None;
-
-        return DefenseResolver.Resolve(currentDefense, request, transform.forward, data.guardAngle);
-    }
-
-    public bool CanReceiveAttackPressure(Vector3 hitDirection, DefenseType defense)
-    {
-        if (!owner.CanBeAttackMovementTarget)
-            return false;
-
-        if (defense == DefenseType.None)
-            return owner.StateMachine?.CurrentState is EnemyHitState;
-
-        return owner.StateMachine?.CurrentState is EnemyGuardState && IsAttackFromFront(hitDirection);
-    }
-
-    /// <summary>
-    /// 현재 방어 타입 세팅
-    /// </summary>
-    public void SetDefense(DefenseType defense, int attackVersion)
-    {
-        currentDefense = defense;
-        defenseAttackVersion = attackVersion;
-    }
-
-    /// <summary>
-    /// 현재 방어 타입 초기화
-    /// </summary>
-    public void ClearDefense()
-    {
-        currentDefense = DefenseType.None;
-    }
-
-    /// <summary>지난 자세부터 현재 자세까지, 각 무기의 타격창과 겹치는 부분만 검사합니다.</summary>
-    internal void UpdateAttackHitWindows(float previousFrame, float frame)
-    {
-        EnemyAttackData attack = CurrentAttack;
-        if (attack == null || frame <= previousFrame)
+        // 양손이 같은 타격창을 쓰면 한 번만 소비하고, 별도 타격창이면 다시 맞을 수 있다.
+        if (!hitTargetsByWindow[checkingWindowIndex].Add(target))
             return;
 
-        previousFrame = Mathf.Max(0f, previousFrame);
-        bool opened = false;
-        for (int i = 0; i < weapons.Length; i++)
-        {
-            Weapon weapon = weapons[i];
-            if (weapon.HitGroup != attack.HitGroup || !weapon.ReadCurrentHitPoints())
-                continue;
+        if (!target.ReceiveDamage(request, out DamageResult result))
+            return;
 
-            int previousWindow = weaponHitWindows[i];
-            int currentWindow = attack.GetHitWindowIndex(frame, weapon.Slot);
-            if (currentWindow != previousWindow)
-            {
-                weapon.CloseHitWindow();
-                if (currentWindow >= 0)
-                {
-                    weapon.OpenHitWindow(resetHitPoints: false);
-                    if (!opened && SoundManager.Instance != null)
-                        SoundManager.Instance.Play(SfxKeys.Attack, transform.position);
-                    opened = true;
-                }
-            }
+        IsSpecialAttack = false;
 
-            int count = attack.HasSeparateHitWindows ? attack.hitWindows.Length : 1;
-            for (int index = 0; index < count; index++)
-            {
-                AttackHitWindow window = attack.HasSeparateHitWindows ? attack.hitWindows[index] : null;
-                if (attack.HasSeparateHitWindows && (window == null || !window.Includes(window.startFrame, weapon.Slot)))
-                    continue;
+        Player player = targetCollider.GetComponentInParent<Player>();
+        owner.Motor.ApplyAttackContact(player, result);
 
-                float start = window?.startFrame ?? attack.ActiveStartFrame;
-                float end = window?.endFrame ?? attack.RecoveryStartFrame;
-                if (previousFrame >= end || frame < start)
-                    continue;
+        if (HitStopManager.Instance != null)
+            HitStopManager.Instance.HitStop(result);
 
-                // 진입·유지·이탈·통과 모두 같은 타격 구간으로 잘라서 검사합니다.
-                weaponHitWindows[i] = index;
-                float startRatio = Mathf.InverseLerp(previousFrame, frame, start);
-                float endRatio = Mathf.InverseLerp(previousFrame, frame, end);
-                weapon.CheckHits(startRatio, endRatio);
-                if (CurrentAttack != attack)
-                    return;
-            }
-            weaponHitWindows[i] = currentWindow;
-            weapon.RememberHitPoints();
-        }
+        owner.StateMachine?.CurrentState?.AttackAccepted(result);
     }
+
+    //============ 공격 종료와 취소 ============
 
     /// <summary>
     /// 공격판정 종료
@@ -222,8 +182,8 @@ public class EnemyCombat : MonoBehaviour, IWeaponOwner, IDefenser
         foreach (Weapon weapon in weapons)
             weapon.CloseHitWindow();
 
-        // Awake에서 무기 수에 맞춰 생성한 배열은 공격 종료 때 값만 초기화합니다.
-        System.Array.Fill(weaponHitWindows, -1);
+        Array.Fill(hitWindowByWeapon, null);
+        checkingWindowIndex = -1;
         IsSpecialAttack = false;
     }
 
@@ -233,15 +193,53 @@ public class EnemyCombat : MonoBehaviour, IWeaponOwner, IDefenser
     public void CancelAttack()
     {
         CloseAttackHitWindow();
-        hitTargets.Clear();
+        owner.Motor.ClearAttackReach();
+        ClearHitTargets();
         CurrentAttack = null;
     }
 
+    //=================== 방어 등록과 접촉 판정 ========================
+
     /// <summary>
-    /// 앞에서 맞은건가 뒤로 맞은건가 판정
+    /// 사용할 방어를 세팅
     /// </summary>
-    private bool IsAttackFromFront(Vector3 hitDirection)
+    public void SetDefense(DefenseType defense)
     {
-        return DefenseResolver.IsAttackFromFront(transform.forward, hitDirection, data.guardAngle);
+        currentDefense = defense;
+        defenseVersion = owner.AttackObserver.CurrentAttackVersion;
+    }
+
+    /// <summary>
+    /// 현재 방어 타입 초기화
+    /// </summary>
+    public void ClearDefense()
+    {
+        currentDefense = DefenseType.None;
+    }
+
+    /// <summary>
+    /// 피해를 적용하기 전에 방어 가능한지 확인하는 함수
+    /// </summary>
+    public DefenseType DecideDefense(in DamageRequest request)
+    {
+        if (!HasPlannedDefense || !owner.AttackObserver.IsObservedPlayer(request.Attacker))
+            return DefenseType.None;
+
+        if (!owner.AnimationController.IsEnemyGuardReady(data.guardFrame))
+            return DefenseType.None;
+
+        return DefenseRules.GetDefenseResult(currentDefense, request, transform.forward, data.guardAngle);
+    }
+
+    public bool CanReceiveAttackPressure(Vector3 hitDirection, DefenseType defense)
+    {
+        if (!owner.CanBeAttackMovementTarget)
+            return false;
+
+        if (defense == DefenseType.None)
+            return owner.StateMachine?.CurrentState is EnemyHitState;
+
+        return owner.StateMachine?.CurrentState is EnemyGuardState
+            && DefenseRules.IsFrontAttack(transform.forward, hitDirection, data.guardAngle);
     }
 }

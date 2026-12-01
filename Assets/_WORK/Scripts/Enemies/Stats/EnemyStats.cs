@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UnityEngine;
 
 /// <summary>
@@ -7,11 +7,10 @@ using UnityEngine;
 public class EnemyStats : LivingEntity
 {
     private Enemy enemy;
+    private float autoDeathTime = float.PositiveInfinity;
     public override Faction TargetFaction => Faction.EnemyTeam;
     [SerializeField] private EnemyData enemyData;
     public EnemyData Data => enemyData;
-    public float DamageMultiplier { get; private set; } = 1f;
-    public int ScaledPlayerLevel { get; private set; }
 
     public int EnemyId => enemyData.id;
     public int ExpReward => enemyData.exp;
@@ -22,13 +21,14 @@ public class EnemyStats : LivingEntity
     [field: SerializeField, Min(1)] public int MaxLife { get; private set; }
     public int CurrentLife { get; private set; }
 
+    internal bool IsDeathDelayOver => Time.time >= autoDeathTime;
+
     protected override IDefenser Defenser => enemy.Combat;
     protected override PostureRecoveryMode CurrentPostureRecoveryMode => enemy.StateMachine?.CurrentState?.PostureRecoveryMode
         ?? PostureRecoveryMode.Disabled;
 
     protected override void Awake()
     {
-        //스탯 초기화
         base.Awake();
 
         enemy = GetComponent<Enemy>();
@@ -44,50 +44,25 @@ public class EnemyStats : LivingEntity
             return;
         }
 
-        MaxHp = data.hp;
-        MaxPosture = data.posture;
-        CurrentHp = MaxHp;
-
-        ResetPosture();
-
+        MaxHp = Mathf.Max(1f, data.hp);
+        MaxPosture = Mathf.Max(1f, data.posture);
         MaxLife = Mathf.Max(1, MaxLife);
         CurrentLife = MaxLife;
-        enemy.InitializeLevelScaling(this);
+        RestoreHealthAndPosture();
     }
 
-    public void ApplyPlayerLevelScaling(int playerLevel)
+    // 체력이 0 이 됐을 때 
+    protected override void HandleHealthDepleted()
     {
-        if (enemyData == null || ScaledPlayerLevel == playerLevel)
-            return;
-        EnemyData.LevelScaling scaling = enemyData.levelScaling;
-        float healthRatio = MaxHp > 0f ? CurrentHp / MaxHp : 1f;
-        float health = enemyData.hp * scaling.GetMultiplier(
-            playerLevel,
-            scaling.InitialHealthMultiplier,
-            scaling.MaximumHealthMultiplier);
-        float posture = enemyData.posture * scaling.GetMultiplier(
-            playerLevel,
-            scaling.InitialPostureMultiplier,
-            scaling.MaximumPostureMultiplier);
-        MaxHp = Mathf.Max(1f, health);
-        MaxPosture = Mathf.Max(1f, posture);
-        CurrentHp = MaxHp * Mathf.Clamp01(healthRatio);
-        CurrentPosture = Mathf.Min(CurrentPosture, MaxPosture);
-        DamageMultiplier = scaling.GetMultiplier(
-            playerLevel,
-            scaling.InitialDamageMultiplier,
-            scaling.MaximumDamageMultiplier);
-        ScaledPlayerLevel = playerLevel;
-        RestoreHealth(0f);
+        if (MaxLife == 1 && enemyData.deathblowGraceTime > 0f)
+            autoDeathTime = Time.time + enemyData.deathblowGraceTime;
     }
-
-    protected override void HandleHealthDepleted() { }
 
     /// <summary>
-    /// 인살 한 번의 결과를 반영
+    /// 인살 또는 hp0 으로 목숨을 하나 소모
     /// </summary>
-    /// <returns>이번 인살로 적이 최종 사망했거나 이미 사망 상태라면 true.</returns>
-    public bool DeathblowResult()
+    /// <returns>최종 사망했거나 이미 사망 상태라면 true.</returns>
+    public bool LoseLife()
     {
         if (IsDead)
             return true;
@@ -105,9 +80,10 @@ public class EnemyStats : LivingEntity
         return false;
     }
 
-    /// <summary>현재 목숨은 유지하고 체력을 전부 회복한 뒤 체간을 초기화합니다.</summary>
+    /// <summary>체력을 전부 회복한 뒤 체간을 초기화</summary>
     public void RestoreHealthAndPosture()
     {
+        autoDeathTime = float.PositiveInfinity;
         RestoreHealth(MaxHp);
         ResetPosture();
     }

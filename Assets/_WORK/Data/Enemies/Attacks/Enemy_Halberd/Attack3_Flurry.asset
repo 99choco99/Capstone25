@@ -14,7 +14,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   damage: 72
   postureDamage: 18
-  OverrideDefensePostureDamage: 1
   GuardPostureDamage: 18
   ParryPostureDamage: 9
   DeflectedPostureDamage: 30
@@ -22,22 +21,22 @@ MonoBehaviour:
   type: 0
   deflectResponse: 1
   animationClip: {fileID: 7400000, guid: 3c13a8a77fec2234fadee38b31e74625, type: 2}
-  AfterHit: 1
-  AfterGuard: 1
-  AfterParry: 3
-  AfterMiss: 3
   ResponseOpportunityDuration: 0.30000000
   animationStateName: FlurryFollow2
   animationSpeed: 1
   totalFrames: 59
   activeStartFrame: 16
   recoveryStartFrame: 28
-  hasHitWindow: 1
+  hitWindows:
+  - weapon: 0
+    startFrame: 16
+    endFrame: 28
+    damageMultiplier: 1
   NextComboAttack: {fileID: 11400000, guid: 7b179d2b413c57618cbbfe9e70d4b075, type: 2}
-  ParryComboAttack: {fileID: 11400000, guid: 8c4e88492232b78bb4024c5bc3ce7f2a, type: 2}
+  NextAttackIfParried: {fileID: 11400000, guid: 8c4e88492232b78bb4024c5bc3ce7f2a, type: 2}
   NextComboStartFrame: 34
-  ResistWindUpHit: 1
-  playbackSpeed:
+  WindUpResistanceStartFrame: 0
+  playSpeed:
     serializedVersion: 2
     m_Curve:
     - serializedVersion: 3
@@ -98,8 +97,7 @@ MonoBehaviour:
     m_PostInfinity: 2
     m_RotationOrder: 4
   maxDistance: 2.65
-  weight: 35
-  selectionContexts: 3
-  attackCooldown: 2.5
+  attackWeight: 35
+  allowedSituations: 3
   preferredStartDistance: 1.325
-  startDistanceTolerance: 0.15
+  startRangeMargin: 0.15

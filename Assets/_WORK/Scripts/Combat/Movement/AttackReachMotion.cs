@@ -3,7 +3,7 @@ using UnityEngine;
 public sealed class AttackReachMotion
 {
     private float contactGap;
-    private int contactHitGroup;
+    private int contactWeaponGroup;
     private Vector3 approachDirection;
     private float referenceGap;
     private float maximumGap;
@@ -18,23 +18,23 @@ public sealed class AttackReachMotion
     public bool CanBegin(
         Vector3 sourcePosition,
         Transform target,
-        int hitGroup,
+        int weaponGroup,
         float startRange,
         float maxExtraDistance,
         float fallbackGap = 0f) =>
-        GetReachStart(sourcePosition, target, hitGroup, startRange, maxExtraDistance, fallbackGap).HasValue;
+        GetReachStart(sourcePosition, target, weaponGroup, startRange, maxExtraDistance, fallbackGap).HasValue;
 
     public void Begin(
         Vector3 sourcePosition,
         Transform target,
-        int hitGroup,
+        int weaponGroup,
         float startRange,
         float maxExtraDistance,
         bool preserveContact = false,
         float fallbackGap = 0f)
     {
         Stop();
-        var start = GetReachStart(sourcePosition, target, hitGroup, startRange, maxExtraDistance, fallbackGap);
+        var start = GetReachStart(sourcePosition, target, weaponGroup, startRange, maxExtraDistance, fallbackGap);
         if (start.HasValue)
         {
             var (direction, gap, limit) = start.Value;
@@ -51,12 +51,12 @@ public sealed class AttackReachMotion
     private (Vector3 Direction, float Gap, float Limit)? GetReachStart(
         Vector3 sourcePosition,
         Transform target,
-        int hitGroup,
+        int weaponGroup,
         float startRange,
         float maxExtraDistance,
         float fallbackGap)
     {
-        float gap = HasContact(target, hitGroup) ? contactGap : fallbackGap;
+        float gap = HasContact(target, weaponGroup) ? contactGap : fallbackGap;
         if (target == null || !(gap > 0f) || maxExtraDistance <= 0f)
             return null;
 
@@ -104,12 +104,12 @@ public sealed class AttackReachMotion
 
     //================================== 접촉 기록 =================================
 
-    public void RecordContact(Vector3 sourcePosition, Transform target, float gap, int hitGroup)
+    public void RecordContact(Vector3 sourcePosition, Transform target, float gap, int weaponGroup)
     {
         Stop();
         ContactTarget = target;
         contactGap = gap;
-        contactHitGroup = hitGroup;
+        contactWeaponGroup = weaponGroup;
         if (target != null)
         {
             Vector3 direction = target.position - sourcePosition;
@@ -118,11 +118,11 @@ public sealed class AttackReachMotion
         }
     }
 
-    public bool HasContact(Transform target, int hitGroup)
+    public bool HasContact(Transform target, int weaponGroup)
     {
         return target != null
             && ContactTarget == target
-            && contactHitGroup == hitGroup
+            && contactWeaponGroup == weaponGroup
             && contactGap > 0f;
     }
 
@@ -141,8 +141,6 @@ public sealed class AttackReachMotion
     public void Stop()
     {
         Target = null;
-        remainingDistance = 0f;
-        maximumGap = 0f;
     }
 
     public void Clear()

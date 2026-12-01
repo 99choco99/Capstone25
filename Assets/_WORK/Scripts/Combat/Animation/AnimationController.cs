@@ -13,6 +13,7 @@ public static class AnimHash
     public static readonly int Knockdown = Animator.StringToHash("Knockdown");
     public static readonly int Dodge = Animator.StringToHash("Dodge");
     public static readonly int Guard = Animator.StringToHash("Base Layer.Guard.GuardStart");
+    public static readonly int GuardHold = Animator.StringToHash("Base Layer.Guard.GuardHold");
     public static readonly int PlayerGuardEnter = Animator.StringToHash("Base Layer.Guard.GuardEnter");
     public static readonly int PlayerGuardRelease = Animator.StringToHash("Base Layer.Guard.GuardRelease");
 
@@ -41,36 +42,35 @@ public class AnimationController : MonoBehaviour
     public const float AttackTransitionDuration = 0.08f;
     public const float GuardTransitionDuration = 0.03f;
 
-    [field: SerializeField] private Animator Anim;
     [SerializeField, Min(0f)] private float locomotionDampTime = 0.1f;
-    private readonly List<AnimatorClipInfo> attackClips = new(1);
-    private int reactionAnimationHash;
+    private readonly List<AnimatorClipInfo> stateClips = new(1);
 
-    public Animator Animator => Anim;
-    public int ReactionHash => reactionAnimationHash;
-    public bool IsPlayingReaction => reactionAnimationHash != AnimHash.Guard && IsReactionPlaying();
-    public bool IsPlayingGuardRelease => TryGetAttackProgress(AnimHash.PlayerGuardRelease, out _, out float progress)
-        && progress < 1f;
-    public bool IsPlayingGuardReaction => (reactionAnimationHash == AnimHash.GuardHit || reactionAnimationHash == AnimHash.GuardHit2
-        || reactionAnimationHash == AnimHash.GuardHit3 || reactionAnimationHash == AnimHash.Parry
-        || reactionAnimationHash == AnimHash.ParryHeavy) && IsReactionPlaying();
+    public Animator Animator { get; private set; }
+    public int TrackedAnimationHash { get; private set; }
+    /// <summary>
+    /// 방어 성공, 피격, 공격 반동, 다운, 체간 붕괴 진입
+    /// </summary>
+    public bool IsPlayingCombatAnim => TrackedAnimationHash != AnimHash.Guard && IsPlaying(TrackedAnimationHash);
+    /// <summary>
+    /// 내가 공격을 막거나 쳐냈을 때 나오는 동작
+    /// </summary>
+    public bool IsPlayingDefenseAnim => (TrackedAnimationHash == AnimHash.GuardHit || TrackedAnimationHash == AnimHash.GuardHit2 || TrackedAnimationHash == AnimHash.GuardHit3
+        || TrackedAnimationHash == AnimHash.Parry || TrackedAnimationHash == AnimHash.ParryHeavy) && IsPlaying(TrackedAnimationHash);
+    public bool IsPlayingGuardRelease => IsPlaying(AnimHash.PlayerGuardRelease);
 
-    public static int GetGuardReactionHash(in DamageResult result)
+    public static int GetGuardHitAnimation(in DamageResult result)
     {
         AttackImpactProfile profile = result.Request.ImpactProfile;
         if (profile != null)
         {
             if (profile.UseHeavyDefenseFeedback)
                 return AnimHash.GuardHit3;
-            switch (profile.GuardMotion)
+            return profile.GuardMotion switch
             {
-                case GuardReactionMotion.Light:
-                    return AnimHash.GuardHit;
-                case GuardReactionMotion.Medium:
-                    return AnimHash.GuardHit2;
-                case GuardReactionMotion.Heavy:
-                    return AnimHash.GuardHit3;
-            }
+                GuardHitAnimation.Medium => AnimHash.GuardHit2,
+                GuardHitAnimation.Heavy => AnimHash.GuardHit3,
+                _ => AnimHash.GuardHit
+            };
         }
 
         return result.Request.KnockBackLevel switch
@@ -81,7 +81,10 @@ public class AnimationController : MonoBehaviour
         };
     }
 
-    public static int GetHitReactionHash(Vector3 forward, in DamageResult result)
+    /// <summary>
+    /// 피격 animation
+    /// </summary>
+    public static int GetHitAnimation(Vector3 forward, in DamageResult result, bool splitBackHit = false)
     {
         if (result.DefenseType == DefenseType.Parry)
             return AnimHash.Parry;
@@ -90,7 +93,7 @@ public class AnimationController : MonoBehaviour
 
         float hitAngle = Vector3.SignedAngle(forward, result.HitDirection, Vector3.up);
         if (Mathf.Abs(hitAngle) <= 45f)
-            return AnimHash.BackHit;
+            return splitBackHit ? (Random.Range(0, 2) == 0 ? AnimHash.BackHit1 : AnimHash.BackHit2) : AnimHash.BackHit;
         if (hitAngle > 45f && hitAngle <= 135f)
             return AnimHash.HitLeft;
         if (hitAngle >= -135f && hitAngle < -45f)
@@ -98,131 +101,89 @@ public class AnimationController : MonoBehaviour
         return AnimHash.HitFront;
     }
 
-    private bool IsReactionPlaying() => reactionAnimationHash != 0
-        && TryGetAttackProgress(
-        reactionAnimationHash,
-        out _,
-        out float progress)
-        && progress < 1f;
+    private void Awake() => Animator = GetComponent<Animator>();
 
-    private void Awake()
+    /// <summary>
+    /// 움직임 animation
+    /// </summary>
+    public void UpdateLocomotion(float horizontal, float vertical, bool isSprinting = false)
     {
-        Anim = GetComponent<Animator>();
+        Animator.SetFloat(AnimHash.Horizontal, horizontal, locomotionDampTime, Time.deltaTime);
+        Animator.SetFloat(AnimHash.Vertical, isSprinting ? 2f : vertical, locomotionDampTime, Time.deltaTime);
     }
 
-    /// <summary>
-    /// 이동 관련 애니메이션
-    /// </summary>
-    public void UpdateLocomotion(float horizontalInput, float verticalInput, bool isSprinting = false)
+    public void StopLocomotion()
     {
-        verticalInput = isSprinting ? 2f : verticalInput;
-
-        Anim.SetFloat(AnimHash.Horizontal, horizontalInput, locomotionDampTime, Time.deltaTime);
-        Anim.SetFloat(AnimHash.Vertical, verticalInput, locomotionDampTime, Time.deltaTime);
-    }
-
-    /// <summary>
-    /// locomotion 0으로 만들기 
-    /// </summary>
-    public void ForceStopLocomotion() => SetLocomotion(0f, 0f);
-
-    /// <summary>
-    /// 사용자 wasd 입력에 따라 이동 방향 설정
-    /// </summary>
-    public void SetLocomotion(float horizontal, float vertical)
-    {
-        Anim.SetFloat(AnimHash.Horizontal, horizontal);
-        Anim.SetFloat(AnimHash.Vertical, vertical);
+        Animator.SetFloat(AnimHash.Horizontal, 0f);
+        Animator.SetFloat(AnimHash.Vertical, 0f);
     }
 
     /// <summary>
     /// 애니메이션 재생
     /// </summary>
-    public void PlayAction(int targetAnimHash, float normalizedTransitionDuration = 0.2f, float playbackSpeed = 1f)
+    public void PlayAction(int hash, float normalizedDuration = 0.2f, float speed = 1f)
     {
-        if (!ValidateAnimationState(targetAnimHash))
-            return;
-        reactionAnimationHash = 0;
-        Anim.speed = Mathf.Max(0.01f, playbackSpeed);
-        Anim.CrossFade(targetAnimHash, normalizedTransitionDuration, 0, 0f);
+        if (TryPrepare(hash, speed))
+            Animator.CrossFade(hash, normalizedDuration, 0, 0f);
     }
 
-    /// <summary>
-    /// 공격 클립을 AttackData의 속도로 재생
-    /// </summary>
-    public bool PlayAttack(int targetAnimHash, float playbackSpeed, float transitionSeconds = AttackTransitionDuration)
+    public bool PlayActionInSeconds(int hash, float transitionSeconds = GuardTransitionDuration, float speed = 1f, int trackedAnimationHash = 0)
     {
-        return PlayFixedTimeMotion(targetAnimHash, playbackSpeed, transitionSeconds);
-    }
-
-    public void PlayActionInFixedTime(int targetAnimHash, float transitionSeconds, float playbackSpeed = 1f)
-    {
-        PlayFixedTimeMotion(targetAnimHash, playbackSpeed, transitionSeconds);
-    }
-
-    public void PlayGuardMotion(int targetAnimHash)
-    {
-        PlayFixedTimeMotion(targetAnimHash, 1f, GuardTransitionDuration);
-    }
-
-    private bool PlayFixedTimeMotion(int targetAnimHash, float playbackSpeed, float transitionSeconds)
-    {
-        if (!ValidateAnimationState(targetAnimHash))
+        if (!TryPrepare(hash, speed, trackedAnimationHash))
             return false;
 
-        reactionAnimationHash = 0;
-        Anim.speed = Mathf.Max(0.01f, playbackSpeed);
-        Anim.CrossFadeInFixedTime(targetAnimHash, transitionSeconds, 0, 0f);
+        Animator.CrossFadeInFixedTime(hash, transitionSeconds, 0, 0f);
         return true;
     }
 
-    public bool TryGetAttackProgress(int animationHash, out float frame, out float progress)
+    public bool PlayAttack(int hash, float speed, float transitionSeconds = AttackTransitionDuration) => PlayActionInSeconds(hash, transitionSeconds, speed);
+    public bool IsEnemyGuardReady(int guardFrame)
+    {
+        if (GetProgress(AnimHash.GuardHold, out _) || IsPlayingDefenseAnim)
+            return true;
+
+        return GetFrame(AnimHash.Guard, out float frame) && frame >= guardFrame - 0.0001f;
+    }
+
+    public bool PlayAnimation(int hash, float transitionSeconds = 0.05f) => PlayActionInSeconds(hash, transitionSeconds, 1f, hash);
+
+    public bool IsPlaying(int hash) => hash != 0 && GetProgress(hash, out float progress) && progress < 1f;
+    public bool GetFrame(int hash, out float frame) => GetProgress(hash, out frame, out _);
+    public bool GetProgress(int hash, out float progress) => GetProgress(hash, out _, out progress);
+
+    public bool GetProgress(int hash, out float frame, out float progress)
     {
         frame = 0f;
         progress = 0f;
-        bool isTransitioning = Anim.IsInTransition(0);
-        AnimatorStateInfo state = isTransitioning
-            ? Anim.GetNextAnimatorStateInfo(0)
-            : Anim.GetCurrentAnimatorStateInfo(0);
-        if (state.shortNameHash != animationHash && state.fullPathHash != animationHash)
+        bool inTransition = Animator.IsInTransition(0);
+        AnimatorStateInfo state = inTransition ? Animator.GetNextAnimatorStateInfo(0) : Animator.GetCurrentAnimatorStateInfo(0);
+        if (state.shortNameHash != hash && state.fullPathHash != hash)
             return false;
 
-        if (isTransitioning)
-            Anim.GetNextAnimatorClipInfo(0, attackClips);
+        if (inTransition)
+            Animator.GetNextAnimatorClipInfo(0, stateClips);
         else
-            Anim.GetCurrentAnimatorClipInfo(0, attackClips);
+            Animator.GetCurrentAnimatorClipInfo(0, stateClips);
 
-        if (attackClips.Count == 0)
+        if (stateClips.Count == 0)
             return false;
 
         progress = Mathf.Max(0f, state.normalizedTime);
-        float clipLength = attackClips[0].clip.length;
-        frame = progress * clipLength * AttackData.FrameRate;
+        frame = progress * stateClips[0].clip.length * AttackData.FrameRate;
         return true;
     }
 
-    /// <summary>
-    /// 피격, 가드, 패링
-    /// </summary>
-    public bool PlayReaction(int targetAnimHash, float transitionSeconds = 0.05f)
+    private bool TryPrepare(int hash, float speed = 1f, int trackedAnimationHash = 0)
     {
-        reactionAnimationHash = 0;
-        Anim.speed = 1f;
-
-        if (!ValidateAnimationState(targetAnimHash))
+        TrackedAnimationHash = 0;
+        Animator.speed = Mathf.Max(0.01f, speed);
+        if (!Animator.HasState(0, hash))
+        {
+            Debug.LogError($"Animator에 해당 State가 없습니다: {hash}", this);
             return false;
+        }
 
-        reactionAnimationHash = targetAnimHash;
-        Anim.CrossFadeInFixedTime(targetAnimHash, transitionSeconds, 0, 0f);
+        TrackedAnimationHash = trackedAnimationHash;
         return true;
-    }
-
-    private bool ValidateAnimationState(int targetAnimHash)
-    {
-        if (Anim.HasState(0, targetAnimHash))
-            return true;
-
-        Debug.LogError($"Animator에 해당 State가 없습니다: {targetAnimHash}", this);
-        return false;
     }
 }

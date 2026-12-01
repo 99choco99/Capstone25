@@ -6,139 +6,78 @@ public class PlayerGuardState : PlayerState
     {
         Hold,
         Entry,
-        NormalGuardReaction,
-        OtherReaction
+        GuardHit,
+        KeepCombatAnim
     }
 
     private float GuardLockTime => CombatSettings.Current.GuardInputLockTime; // 이 동안 제자리에 멈춘다
 
-    private readonly PlayerGuardDefense defense = new();
-    private uint lastGuardPressVersion;
-    private uint inputResetVersion;
-    private bool enteringFromRebound;
+    private readonly PlayerGuardTiming guard = new();
 
-    private float hitReactionTimer;
+    private float guardRecoveryTimer;
     private float hitRecoveryTimer;
-    private float guardReactionTimer;
+    private float guardAnimHoldTimer;
     private GuardMotion guardMotion;
 
-    public PlayerGuardState(Player player, PlayerStateMachine stateMachine) : base(player, stateMachine)
-    {
-    }
+    public PlayerGuardState(Player player, PlayerStateMachine stateMachine) : base(player, stateMachine) { }
 
     public bool IsRecoveringFromHit => hitRecoveryTimer > 0f;
 
-    private bool IsInReactionMotion => guardMotion is GuardMotion.NormalGuardReaction or GuardMotion.OtherReaction;
-    private bool HasParryWindow => player.Combat.CurrentDefenseType == DefenseType.Parry;
-    private bool HasGuardDefense => defense.HasGuardDefense(Time.time, player.InputHandler.GuardInput);
+    private bool IsKeepingCombatAnim => guardMotion is GuardMotion.GuardHit or GuardMotion.KeepCombatAnim;
 
-    public override PostureRecoveryMode PostureRecoveryMode => IsRecoveringFromHit || guardMotion == GuardMotion.NormalGuardReaction
+    public override PostureRecoveryMode PostureRecoveryMode => IsRecoveringFromHit || guardMotion == GuardMotion.GuardHit
         ? PostureRecoveryMode.HitReaction
-        : HasGuardDefense ? PostureRecoveryMode.GuardBoosted : PostureRecoveryMode.Normal;
+        : GetDefense() != DefenseType.None ? PostureRecoveryMode.GuardBoosted : PostureRecoveryMode.Normal;
 
-    public void SetHitRecovery(float remainingDuration)
-    {
-        hitRecoveryTimer = remainingDuration;
-        PlayGuardEntry();
-    }
+    internal DefenseType GetDefense() => guard.GetAvailableDefense(Time.time, player.InputHandler.GuardInput);
 
-    internal void EnterFromRebound()
+    /// <summary>
+    /// 피격상태에서 가드로 전환할 때
+    /// </summary>
+    internal void EnterFromHit(float remainingRecovery)
     {
-        enteringFromRebound = true;
         stateMachine.TransitionTo(this);
-    }
-
-    public override void HandleDamage(DamageResult result)
-    {
-        switch (result.DefenseType)
-        {
-            case DefenseType.Parry:
-                int parryAnim = result.Request.UseHeavyDefenseFeedback
-                    ? AnimHash.ParryHeavy : AnimHash.Parry;
-                PlayGuardReaction(parryAnim, result);
-                return;
-            case DefenseType.NormalGuard:
-                // 공격 강도에 맞춰 작은 가드 반동과 크게 버티는 동작을 구분합니다.
-                int guardAnim = AnimationController.GetGuardReactionHash(result);
-                PlayGuardReaction(guardAnim, result);
-                return;
-            default:
-                base.HandleDamage(result);
-                return;
-        }
+        hitRecoveryTimer = remainingRecovery;
+        if (guardMotion != GuardMotion.Entry)
+            PlayGuardStart();
     }
 
     public override void Enter()
     {
-        hitReactionTimer = 0f;
-        hitRecoveryTimer = 0f;
-        guardReactionTimer = 0f;
-        guardMotion = player.AnimatorController.IsPlayingReaction ? GuardMotion.OtherReaction : GuardMotion.Hold;
-        inputResetVersion = player.InputHandler.InputResetVersion;
-        float inputAge = Time.time - player.InputHandler.LastGuardPressedGameTime;
-        bool freshInput = player.InputHandler.GuardPressVersion != lastGuardPressVersion
-            && inputAge >= 0f && inputAge <= CombatSettings.Current.PlayerInputBufferTime;
-        lastGuardPressVersion = player.InputHandler.GuardPressVersion;
-        // 반동 중에 이미 지난 시간만큼 패링창을 줄입니다. 평소 진입은 그대로입니다.
-        float parryElapsed = enteringFromRebound && freshInput ? inputAge : 0f;
-        enteringFromRebound = false;
-        defense.Enter(Time.time, freshInput, CombatSettings.Current, parryElapsed);
-        if (player.InputBuffer.ReadBufferedCommand() == ActionCommand.Guard)
+        guardMotion = player.AnimatorController.IsPlayingCombatAnim ? GuardMotion.KeepCombatAnim : GuardMotion.Hold;
+
+        if (!TryGuard(out bool canAcceptPress))
+            guard.TimerStart(Time.time);
+
+        if (canAcceptPress && player.InputBuffer.Read() == ActionCommand.Guard)
             player.InputBuffer.Clear();
-        UpdateDefense();
 
         player.Motor.SetMovement(Vector3.zero);
-        player.AnimatorController.ForceStopLocomotion();
-        if (!IsInReactionMotion)
-            PlayGuardEntry();
+        player.AnimatorController.StopLocomotion();
+        if (!IsKeepingCombatAnim)
+            PlayGuardStart();
     }
 
-    private void HandleGuardInput(ActionCommand cmd)
-    {
-        if (inputResetVersion != player.InputHandler.InputResetVersion)
-        {
-            inputResetVersion = player.InputHandler.InputResetVersion;
-            lastGuardPressVersion = player.InputHandler.GuardPressVersion;
-            defense.Exit();
-        }
+    internal bool CanAcceptGuardPress() => guard.CanAcceptPress(Time.time);
 
-        if (cmd != ActionCommand.Guard)
-            return;
-        if (player.InputHandler.GuardPressVersion == lastGuardPressVersion)
-        {
-            player.InputBuffer.Clear();
-            return;
-        }
+    internal void ResetTiming() => guard.Reset();
 
-        // 허용 전 입력은 공용 버퍼에 남깁니다. 만료·다른 행동·입력 초기화가 취소합니다.
-        if (!defense.TryReenter(Time.time, CombatSettings.Current))
-            return;
 
-        lastGuardPressVersion = player.InputHandler.GuardPressVersion;
-        player.InputBuffer.Clear();
-        if (!IsInReactionMotion && !IsRecoveringFromHit)
-            PlayGuardEntry();
-    }
-
-    private void UpdateDefense()
-    {
-        player.Combat.CurrentDefenseType = defense.GetDefense(Time.time, player.InputHandler.GuardInput);
-    }
 
     public override void Update()
     {
         hitRecoveryTimer -= Time.deltaTime;
-        guardReactionTimer -= Time.deltaTime;
-        ActionCommand cmd = player.InputBuffer.ReadBufferedCommand();
-        HandleGuardInput(cmd);
-        float guardTimer = Mathf.Max(0f, Time.time - defense.ActionStartTime);
-        UpdateDefense();
-        UpdateGuardMotion();
+        guardAnimHoldTimer -= Time.deltaTime;
 
-        if (hitReactionTimer > 0f || IsRecoveringFromHit)
+        ActionCommand cmd = player.InputBuffer.Read();
+        UpdateGuardInput(cmd);
+        float guardTimer = Mathf.Max(0f, Time.time - guard.StartTime);
+        UpdateGuardPose();
+
+        if (guardRecoveryTimer > 0f || IsRecoveringFromHit)
         {
-            hitReactionTimer -= Time.deltaTime;
-            HandleGuardMovement(Vector3.zero);
+            guardRecoveryTimer -= Time.deltaTime;
+            MoveInGuard(Vector3.zero);
             return;
         }
 
@@ -148,59 +87,105 @@ public class PlayerGuardState : PlayerState
         if (stateMachine.CurrentState != this)
             return;
 
-        if (guardTimer < GuardLockTime || !player.InputHandler.GuardInput && (HasParryWindow || HasGuardDefense))
+        if (guardTimer < GuardLockTime || !player.InputHandler.GuardInput && GetDefense() != DefenseType.None)
         {
-            HandleGuardMovement(Vector3.zero);
+            MoveInGuard(Vector3.zero);
             return;
         }
 
+        //가드 끊었을 때
         if (!player.InputHandler.GuardInput)
         {
-            if (!IsInReactionMotion && !player.AnimatorController.IsPlayingReaction)
-                player.AnimatorController.PlayGuardMotion(AnimHash.PlayerGuardRelease);
+            if (!IsKeepingCombatAnim && !player.AnimatorController.IsPlayingCombatAnim && player.AnimatorController.PlayActionInSeconds(AnimHash.PlayerGuardRelease))
+                stateMachine.PlayerGroundedState.KeepGuardReleaseOnEnter();
             stateMachine.TransitionTo(stateMachine.PlayerGroundedState);
             return;
         }
 
-        HandleGuardMovement(player.GetDesiredMoveDirection());
+        MoveInGuard(player.GetDesiredMoveDirection());
     }
 
-    private void PlayGuardEntry()
+    /// <summary>
+    /// 가드상태에서 가드를 재입력 했을 때
+    /// </summary>
+    private void UpdateGuardInput(ActionCommand cmd)
+    {
+        if (cmd != ActionCommand.Guard)
+            return;
+
+        bool hasPendingPress = player.InputHandler.HasUnconsumedGuardPress;
+        bool guardStarted = hasPendingPress && TryGuard(out _);
+
+        if (!hasPendingPress || guardStarted)
+            player.InputBuffer.Clear();
+
+        if (guardStarted && !IsKeepingCombatAnim && !IsRecoveringFromHit)
+            PlayGuardStart();
+    }
+
+    /// <summary>
+    /// 가드판정 시도
+    /// </summary>
+    private bool TryGuard(out bool canAcceptPress)
+    {
+        float time = Time.time;
+        canAcceptPress = guard.CanAcceptPress(time);
+        if (!canAcceptPress)
+            return false;
+
+        CombatSettings settings = CombatSettings.Current;
+        if (!player.InputHandler.CheckPendingGuardTime(settings.PlayerInputBufferTime, out float elapsedTime))
+            return false;
+
+        guard.ApplyPress(time, settings, elapsedTime);
+        return true;
+    }
+
+    /// <summary>
+    /// 가드 자세 시작
+    /// </summary>
+    private void PlayGuardStart()
     {
         guardMotion = GuardMotion.Entry;
-        player.AnimatorController.PlayGuardMotion(AnimHash.PlayerGuardEnter);
+        player.AnimatorController.PlayActionInSeconds(AnimHash.PlayerGuardEnter);
     }
 
+    /// <summary>
+    /// 가드 자세 유지
+    /// </summary>
     private void PlayGuardHold()
     {
         guardMotion = GuardMotion.Hold;
-        player.AnimatorController.PlayGuardMotion(AnimHash.Guard);
+        player.AnimatorController.PlayActionInSeconds(AnimHash.Guard);
     }
 
-    private void UpdateGuardMotion()
+    /// <summary>
+    /// 패링 및 가드 이후 다시 가드자세를 유지하기 위한 함수
+    /// </summary>
+    private void UpdateGuardPose()
     {
-        if (IsInReactionMotion)
+        if (IsKeepingCombatAnim)
         {
-            if (hitReactionTimer <= 0f && guardReactionTimer <= 0f && !player.AnimatorController.IsPlayingReaction)
+            bool recoveryFinished = guardRecoveryTimer <= 0f && guardAnimHoldTimer <= 0f;
+            if (recoveryFinished && !player.AnimatorController.IsPlayingCombatAnim)
                 PlayGuardHold();
+
             return;
         }
 
-        if (guardMotion == GuardMotion.Entry
-            && player.AnimatorController.TryGetAttackProgress(
-            AnimHash.PlayerGuardEnter,
-            out _,
-            out float progress)
-            && progress >= 1f)
+        if (guardMotion != GuardMotion.Entry)
+            return;
+
+        if (player.AnimatorController.GetProgress(AnimHash.PlayerGuardEnter, out float progress) && progress >= 1f)
             PlayGuardHold();
     }
 
     /// <summary>
     /// 가드 중 이동 및 회전 통합 처리
     /// </summary>
-    private void HandleGuardMovement(Vector3 moveDir)
+    private void MoveInGuard(Vector3 moveDir)
     {
-        if (IsInReactionMotion && moveDir != Vector3.zero)
+        if (IsKeepingCombatAnim && moveDir != Vector3.zero)
             PlayGuardHold();
 
         player.Motor.SetMovement(moveDir * player.Motor.GuardSpeed);
@@ -210,51 +195,61 @@ public class PlayerGuardState : PlayerState
         UpdateLocomotionAnimation(moveDir);
     }
 
+
     /// <summary>
-    /// 움직임 애니메이션 동기화
+    /// 데미지 요청을 받았을 때 피격인지 가드인지 구분하는 함수
     /// </summary>
-    private void UpdateLocomotionAnimation(Vector3 moveDir)
+    public override void ReactToDamage(DamageResult result)
     {
-        if (moveDir == Vector3.zero)
-        {
-            player.AnimatorController.UpdateLocomotion(0, 0);
-        }
+        if (result.DefenseType is DefenseType.Parry or DefenseType.NormalGuard)
+            GuardHit(result);
         else
-        {
-            Vector2 input = GetLocomotionInput(moveDir);
-            player.AnimatorController.UpdateLocomotion(input.x, input.y);
-        }
+            base.ReactToDamage(result);
     }
 
+    /// <summary>
+    /// 가드 상태에서 맞았을 때 처리하는 함수
+    /// </summary>
+    private void GuardHit(in DamageResult result)
+    {
+        bool isParry = result.DefenseType == DefenseType.Parry;
+        int animationHash;
+        if (isParry)
+            animationHash = result.Request.UseHeavyDefenseFeedback ? AnimHash.ParryHeavy : AnimHash.Parry;
+        else
+            animationHash = AnimationController.GetGuardHitAnimation(result);
+
+        CombatSettings settings = CombatSettings.Current;
+        float recoveryDuration = settings.GetPlayerDefenseRecovery(result.DefenseType);
+
+        guard.AfterGuardHit(Time.time, result, settings);
+
+        guardRecoveryTimer = recoveryDuration;
+        guardAnimHoldTimer = settings.GetGuardAnimHoldTime(result, recoveryDuration);
+
+        guardMotion = isParry ? GuardMotion.KeepCombatAnim : GuardMotion.GuardHit;
+        player.AnimatorController.PlayAnimation(animationHash, AnimationController.GuardTransitionDuration);
+    }
+
+    /// <summary>
+    /// 가드상태 일때 공격 누르면
+    /// </summary>
     protected override void OnAttackCommand()
     {
-        if (RequestDeathblow())
-            return;
-
-        stateMachine.RequestedAttackData = player.Combat.FirstAttackData;
-        stateMachine.TransitionTo(stateMachine.PlayerAttackState);
+        stateMachine.EnterAttack(player.Combat.FirstAttackData);
     }
 
-    private void PlayGuardReaction(int animationHash, in DamageResult result)
-    {
-        float recoveryDuration = CombatSettings.Current.GetPlayerDefenseRecovery(result);
-
-        defense.BeginContact(Time.time, result, CombatSettings.Current);
-        UpdateDefense();
-        hitReactionTimer = recoveryDuration;
-        guardReactionTimer = CombatSettings.Current.GetGuardReactionDuration(result, recoveryDuration);
-        guardMotion = result.DefenseType == DefenseType.NormalGuard ? GuardMotion.NormalGuardReaction : GuardMotion.OtherReaction;
-        player.AnimatorController.PlayReaction(animationHash, AnimationController.GuardTransitionDuration);
-    }
-
+    /// <summary>
+    /// 가드 자세 초기화
+    /// </summary>
     public override void Exit()
     {
-        defense.Exit();
-        lastGuardPressVersion = player.InputHandler.GuardPressVersion;
-        hitReactionTimer = 0f;
+        guard.End();
+        if (guard.CanAcceptPress(Time.time) || player.InputBuffer.Read() != ActionCommand.Guard)
+            player.InputHandler.EraseGuardPress();
+        guardRecoveryTimer = 0f;
         hitRecoveryTimer = 0f;
-        guardReactionTimer = 0f;
+        guardAnimHoldTimer = 0f;
         guardMotion = GuardMotion.Hold;
-        player.Combat.CurrentDefenseType = DefenseType.None;
     }
 }

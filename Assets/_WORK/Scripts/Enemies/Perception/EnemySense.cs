@@ -37,26 +37,14 @@ public class EnemySense : MonoBehaviour
     [SerializeField] private LayerMask obstacleLayer;
 
     [Header("시각 인지")]
-    [Tooltip("가까운 정면의 대상을 확신하는 시간. 0이면 시야에 들어온 즉시 인지합니다.")]
-    [SerializeField, Min(0f)] private float visualNoticeDelay = 0.2f;
-    [Tooltip("시야의 최대 거리에서 대상을 확신하는 시간")]
-    [SerializeField, Min(0f)] private float distantNoticeDelay = 1.8f;
-    [Tooltip("가까운 정면의 인지 시간을 적용하는 거리")]
-    [SerializeField, Min(0f)] private float closeRecognitionDistance = 4f;
-    [Tooltip("시야 가장자리에서 인지하는 데 걸리는 시간 배율")]
-    [SerializeField, Min(1f)] private float peripheralNoticeMultiplier = 1.6f;
-    [Tooltip("시야를 벗어나면 초당 감소하는 인지 진행도")]
-    [SerializeField, Min(0f)] private float awarenessDecay = 0.65f;
+    [Tooltip("시야 안에 연속으로 보여야 하는 시간. 0이면 보이는 즉시 인지합니다.")]
+    [SerializeField, Min(0f)] private float visualNoticeDelay = 0.6f;
 
     [Header("근거리 기척 감지")]
     [Tooltip("시야각 밖에서도 기척을 알아차리는 거리. 0이면 사용하지 않습니다.")]
     [SerializeField, Min(0f)] private float nearbyDetectionRadius = 2.8f;
-    [Tooltip("가까운 곳에 가만히 있는 플레이어를 알아차리는 시간")]
-    [SerializeField, Min(0.05f)] private float nearbyNoticeDelay = 1.5f;
-    [Tooltip("가까운 곳에서 발걸음이 이어질 때 알아차리는 시간")]
-    [SerializeField, Min(0.05f)] private float movingNoticeDelay = 0.8f;
-    [Tooltip("발걸음으로 볼 최소 수평 이동 속도. 이동 입력이 아니라 실제 이동으로 판단합니다.")]
-    [SerializeField, Min(0.01f)] private float footstepSpeedThreshold = 0.15f;
+    [Tooltip("시야 밖에서 기척을 알아차리기까지 근거리 안에 연속으로 있어야 하는 시간")]
+    [SerializeField, Min(0.05f)] private float nearbyNoticeDelay = 1.2f;
 
     [Header("대상 기억")]
     [Tooltip("마지막 목격 위치를 기억하는 시간")]
@@ -65,18 +53,11 @@ public class EnemySense : MonoBehaviour
     /// <summary>현재 플레이어가 보이는지</summary>
     public bool CanSeeTarget { get; private set; }
 
-    /// <summary>
-    /// 적이 플레이어를 인지하고 있는지
-    /// </summary>
-    public bool IsAlerted { get; private set; }
+    /// <summary>적이 플레이어를 인지하고 있는지</summary>
+    public bool IsAlerted => targetMemoryTimeLeft.HasValue;
 
-    /// <summary>
-    /// 플레이어의 마지막 위치
-    /// </summary>
+    /// <summary>플레이어의 마지막 위치</summary>
     public Vector3 LastTargetPosition { get; private set; }
-
-    public bool IsSuspicious => !IsAlerted && visualAwareness >= 0.2f;
-    public Vector3 LastSuspiciousPosition { get; private set; }
 
     /// <summary>AI와 State가 이번 프레임에 사용할 감지 결과</summary>
     public EnemyTargetInfo CurrentTargetInfo
@@ -86,31 +67,21 @@ public class EnemySense : MonoBehaviour
             Vector3 direction = LastTargetPosition - transform.position;
             direction.y = 0f;
             float distance = IsAlerted ? direction.magnitude : float.PositiveInfinity;
-
             return new EnemyTargetInfo(IsAlerted, LastTargetPosition, distance, CanSeeTarget);
         }
     }
 
     private Player combatTarget;
-    private Transform targetTransform;
-    private float loseTargetTimer;
+    private float? targetMemoryTimeLeft;
     private float nextSenseTime;
-    private float minimumViewDot;
     private bool canNoticeNearbyTarget;
-    private float nearbyAwareness;
-    private float visualAwareness;
-    private float sampledVisualNoticeDelay;
+    private float nearbyTime;
+    private float visibleTime;
 
     private Vector3 EyePosition => eyeTransform != null ? eyeTransform.position : transform.position + Vector3.up;
-    private float CurrentDetectionRadius => IsAlerted
-        ? Mathf.Max(detectionRadius, alertedDetectionRadius)
-        : detectionRadius;
+    private float CurrentDetectionRadius => IsAlerted ? Mathf.Max(detectionRadius, alertedDetectionRadius) : detectionRadius;
 
-    internal void ForgetTarget()
-    {
-        ClearAlert();
-        nextSenseTime = Time.time;
-    }
+    //============ 플레이어 연결 ============
 
     private void OnEnable()
     {
@@ -123,28 +94,23 @@ public class EnemySense : MonoBehaviour
     {
         Player.OnPlayerSpawned -= BindCombatTarget;
         combatTarget = null;
-        targetTransform = null;
         ClearAlert();
     }
 
-    /// <summary>
-    /// 플레이어를 전투 대상으로 연결
-    /// </summary>
+    /// <summary>플레이어를 전투 대상으로 연결</summary>
     private void BindCombatTarget(Player player)
     {
-        if (player == null || !player.IsInitialized)
-            return;
-
-        if (combatTarget == player)
+        if (player == null || !player.IsInitialized || combatTarget == player)
             return;
 
         combatTarget = player;
-        targetTransform = player.cameraRoot;
-
         ClearAlert();
         nextSenseTime = Time.time + senseInterval;
     }
 
+    //============ 시야와 기척 감지 ============
+
+    /// <summary>시야와 기척으로 플레이어를 인지하고 놓친 대상의 기억 시간을 갱신</summary>
     private void Update()
     {
         if (combatTarget == null || combatTarget.Stats == null || combatTarget.Stats.IsDead)
@@ -155,157 +121,102 @@ public class EnemySense : MonoBehaviour
 
         if (senseInterval <= 0f || Time.time >= nextSenseTime)
         {
-            CanSeeTarget = CanSeeCombatTarget(out canNoticeNearbyTarget);
+            SampleCombatTarget();
             nextSenseTime = Time.time + senseInterval;
         }
 
         if (CanSeeTarget)
         {
-            if (IsAlerted || sampledVisualNoticeDelay <= 0f)
-            {
+            nearbyTime = 0f;
+            visibleTime += Time.deltaTime;
+            if (IsAlerted || visibleTime >= visualNoticeDelay)
                 Alert(combatTarget.transform.position);
-            }
-            else
-            {
-                LastSuspiciousPosition = combatTarget.transform.position;
-                visualAwareness = Mathf.Clamp01(visualAwareness + Time.deltaTime / sampledVisualNoticeDelay);
-                nearbyAwareness = 0f;
-                if (visualAwareness >= 1f)
-                    Alert(combatTarget.transform.position);
-            }
+            return;
         }
-        else if (IsAlerted)
+
+        visibleTime = 0f;
+        if (IsAlerted)
         {
-            loseTargetTimer -= Time.deltaTime;
-            if (loseTargetTimer <= 0f)
+            targetMemoryTimeLeft -= Time.deltaTime;
+            if (targetMemoryTimeLeft <= 0f)
                 ClearAlert();
+            return;
         }
-        else
+
+        if (!canNoticeNearbyTarget || !IsWithinNearbyRange())
         {
-            visualAwareness = Mathf.MoveTowards(visualAwareness, 0f, awarenessDecay * Time.deltaTime);
-            if (canNoticeNearbyTarget && IsWithinNearbyRange())
-            {
-                nearbyAwareness += Time.deltaTime / GetNearbyNoticeDelay();
-                if (nearbyAwareness >= 1f)
-                    Alert(combatTarget.transform.position);
-            }
-            else
-            {
-                nearbyAwareness = 0f;
-            }
+            nearbyTime = 0f;
+            return;
         }
+
+        nearbyTime += Time.deltaTime;
+        if (nearbyTime >= nearbyNoticeDelay)
+            Alert(combatTarget.transform.position);
     }
 
     /// <summary>공격자를 인지하고 위치와 기억 시간을 갱신</summary>
     public void Alert(Vector3 targetPosition)
     {
-        IsAlerted = true;
         LastTargetPosition = targetPosition;
-        loseTargetTimer = loseTargetTime;
+        targetMemoryTimeLeft = loseTargetTime;
         canNoticeNearbyTarget = false;
-        nearbyAwareness = 0f;
-        visualAwareness = 0f;
+        nearbyTime = 0f;
+        visibleTime = 0f;
     }
 
-    /// <summary>
-    /// 플레이어 감지 함수
-    /// 장애물이 앞에 있는지 검사
-    /// </summary>
-    private bool CanSeeCombatTarget(out bool canNoticeNearby)
+    /// <summary>시야·장애물·근접 기척 가능 여부를 함께 갱신</summary>
+    private void SampleCombatTarget()
     {
-        // 플레이 중 바꾼 시야각도 이번 감지와 가장자리 인지 시간에 함께 반영합니다.
-        minimumViewDot = Mathf.Cos(detectionAngle * 0.5f * Mathf.Deg2Rad);
-        canNoticeNearby = false;
-        Vector3 eyePosition = EyePosition;
-        Vector3 targetPosition = targetTransform != null
-            ? targetTransform.position
-            : combatTarget.transform.position + Vector3.up;
-        Vector3 direction = targetPosition - eyePosition;
+        CanSeeTarget = false;
+        canNoticeNearbyTarget = false;
 
-        //거리 벗어났는지 확인
+        Vector3 targetPosition = combatTarget.cameraRoot != null ? combatTarget.cameraRoot.position : combatTarget.transform.position + Vector3.up;
+        Vector3 direction = targetPosition - EyePosition;
         float sqrDistance = direction.sqrMagnitude;
         float radius = CurrentDetectionRadius;
-        float maxSqrDistance = radius * radius;
-        bool withinView = !(sqrDistance < 0.0001f || sqrDistance > maxSqrDistance);
-        float viewDot = 1f;
-
+        bool withinView = sqrDistance >= 0.0001f && sqrDistance <= radius * radius;
         if (withinView && !IsAlerted)
         {
-            viewDot = Vector3.Dot(transform.forward, direction.normalized);
-            if (viewDot < minimumViewDot)
-                withinView = false;
+            float minimumViewDot = Mathf.Cos(detectionAngle * 0.5f * Mathf.Deg2Rad);
+            withinView = Vector3.Dot(transform.forward, direction.normalized) >= minimumViewDot;
         }
 
-        bool withinNearbyRange = !IsAlerted && IsWithinNearbyRange();
-        if (!withinView && !withinNearbyRange)
-            return false;
+        bool canNoticeNearby = !withinView && !IsAlerted && IsWithinNearbyRange();
+        if ((!withinView && !canNoticeNearby) || !HasClearPathTo(targetPosition))
+            return;
 
-        bool pathClear = !IsPathBlocked(targetPosition);
-        if (withinView && pathClear && !IsAlerted)
-            sampledVisualNoticeDelay = GetVisualNoticeDelay(Mathf.Sqrt(sqrDistance), viewDot);
-        canNoticeNearby = !withinView && withinNearbyRange && pathClear;
-        return withinView && pathClear;
+        CanSeeTarget = withinView;
+        canNoticeNearbyTarget = canNoticeNearby;
     }
 
-    private float GetVisualNoticeDelay(float distance, float viewDot)
+    /// <summary>플레이어가 기척을 감지할 거리 안에 있는지 확인</summary>
+    private bool IsWithinNearbyRange() =>
+        nearbyDetectionRadius > 0f && (combatTarget.transform.position - transform.position).sqrMagnitude <= nearbyDetectionRadius * nearbyDetectionRadius;
+
+    /// <summary>두 지점 사이에 장애물이 있는지 검사</summary>
+    public bool HasClearPathTo(Vector3 targetPosition) =>
+        !Physics.Linecast(EyePosition, targetPosition, obstacleLayer, QueryTriggerInteraction.Ignore);
+
+    //============ 대상 기억 초기화 ============
+
+    /// <summary>대상 기억을 지우고 다음 감지를 바로 허용</summary>
+    internal void ForgetTarget()
     {
-        if (visualNoticeDelay <= 0f)
-            return 0f;
-
-        float nearDistance = Mathf.Min(closeRecognitionDistance, detectionRadius);
-        float distanceRatio = Mathf.InverseLerp(nearDistance, detectionRadius, distance);
-        float delay = Mathf.Lerp(visualNoticeDelay, Mathf.Max(visualNoticeDelay, distantNoticeDelay), distanceRatio);
-        float peripheralRatio = Mathf.InverseLerp(1f, minimumViewDot, viewDot);
-        return Mathf.Max(0.05f, delay * Mathf.Lerp(1f, peripheralNoticeMultiplier, peripheralRatio));
+        ClearAlert();
+        nextSenseTime = Time.time;
     }
 
-    private bool IsWithinNearbyRange()
-    {
-        return nearbyDetectionRadius > 0f
-            && (combatTarget.transform.position - transform.position).sqrMagnitude <= nearbyDetectionRadius * nearbyDetectionRadius;
-    }
-
-    private float GetNearbyNoticeDelay()
-    {
-        PlayerMotor motor = combatTarget.Motor;
-        if (motor != null && motor.IsGrounded && motor.Controller != null && motor.Controller.enabled)
-        {
-            Vector3 velocity = motor.Controller.velocity;
-            velocity.y = 0f;
-            if (velocity.sqrMagnitude > footstepSpeedThreshold * footstepSpeedThreshold)
-                return Mathf.Max(0.05f, movingNoticeDelay);
-        }
-
-        return Mathf.Max(0.05f, nearbyNoticeDelay);
-    }
-
-    /// <summary>
-    /// 두 지점 사이에 장애물이 있는지 검사
-    /// </summary>
-    private bool IsPathBlocked(Vector3 targetPosition)
-    {
-        Vector3 origin = EyePosition;
-
-        return Physics.Linecast(origin, targetPosition, obstacleLayer, QueryTriggerInteraction.Ignore);
-    }
-
-    public bool HasClearPathTo(Vector3 targetPosition) => !IsPathBlocked(targetPosition);
-
-    /// <summary>
-    /// 인지상태 초기화
-    /// </summary>
+    /// <summary>인지상태 초기화</summary>
     private void ClearAlert()
     {
-        IsAlerted = false;
         CanSeeTarget = false;
-        loseTargetTimer = 0f;
+        targetMemoryTimeLeft = null;
         canNoticeNearbyTarget = false;
-        nearbyAwareness = 0f;
-        visualAwareness = 0f;
-        sampledVisualNoticeDelay = 0f;
-        LastSuspiciousPosition = default;
+        nearbyTime = 0f;
+        visibleTime = 0f;
     }
 
+    /// <summary>에디터에서 시야 거리와 기척 감지 거리를 표시</summary>
     private void OnDrawGizmosSelected()
     {
         Gizmos.color = new Color(1f, 0.85f, 0f, 0.7f);

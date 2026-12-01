@@ -14,7 +14,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   damage: 192
   postureDamage: 54
-  OverrideDefensePostureDamage: 1
   GuardPostureDamage: 54
   ParryPostureDamage: 27
   DeflectedPostureDamage: 30
@@ -23,21 +22,21 @@ MonoBehaviour:
   type: 0
   deflectResponse: 0
   animationClip: {fileID: 7400000, guid: 2cecace89775cbb4f9c1e89a716c0c26, type: 2}
-  AfterHit: 1
-  AfterGuard: 3
-  AfterParry: 3
-  AfterMiss: 3
   ResponseOpportunityDuration: 0.30000000
   animationStateName: PerilousFinish
   animationSpeed: 1
   totalFrames: 69
   activeStartFrame: 21
   recoveryStartFrame: 33
-  hasHitWindow: 1
+  hitWindows:
+  - weapon: 0
+    startFrame: 21
+    endFrame: 33
+    damageMultiplier: 1
   NextComboAttack: {fileID: 0}
   NextComboStartFrame: 0
-  ResistWindUpHit: 1
-  playbackSpeed:
+  WindUpResistanceStartFrame: 0
+  playSpeed:
     serializedVersion: 2
     m_Curve:
     - serializedVersion: 3
@@ -98,8 +97,7 @@ MonoBehaviour:
     m_PostInfinity: 2
     m_RotationOrder: 4
   maxDistance: 3.65
-  weight: 0
-  selectionContexts: 3
-  attackCooldown: 1.5
+  attackWeight: 0
+  allowedSituations: 3
   preferredStartDistance: 1.825
-  startDistanceTolerance: 0.15
+  startRangeMargin: 0.15

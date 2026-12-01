@@ -14,11 +14,6 @@ public class EnemyStateMachine
     public EnemyExecuteState EnemyExecuteState { get; }
     public EnemyDeadState EnemyDeadState { get; }
 
-    /// <summary>
-    /// 현재 요청받은 공격정보
-    /// </summary>
-    private EnemyAttackData requestedAttack;
-
     public EnemyStateMachine(Enemy enemy)
     {
         EnemyAttackState = new EnemyAttackState(enemy, this);
@@ -34,18 +29,6 @@ public class EnemyStateMachine
     public void Tick()
     {
         CurrentState?.Update();
-    }
-
-    public void RequestAttack(EnemyAttackData attack)
-    {
-        requestedAttack = attack;
-    }
-
-    public EnemyAttackData GetRequestedAttack()
-    {
-        EnemyAttackData result = requestedAttack;
-        requestedAttack = null;
-        return result;
     }
 
     public void TransitionTo(EnemyState nextState)

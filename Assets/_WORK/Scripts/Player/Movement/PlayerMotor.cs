@@ -14,44 +14,54 @@ public class PlayerMotor : MonoBehaviour
 
     [Header("점프 및 중력처리")]
     [Tooltip("캐릭터가 뛸 최고 높이")]
-    [SerializeField] float jumpHeight = 2.0f;
+    [SerializeField] private float jumpHeight = 2.0f;
     [Tooltip("점프 후 정점까지 도달하는 시간")]
-    [SerializeField] float timeToJump = 0.4f;
+    [SerializeField] private float timeToJump = 0.4f;
     [Tooltip("떨어질 때 묵직함을 주는 배수")]
-    [SerializeField] float fallMultiplier = 2.5f;
+    [SerializeField] private float fallMultiplier = 2.5f;
     [Tooltip("경사로에서 허공에 안 뜨게 잡아주는 힘")]
-    [SerializeField] float groundedGravity = -5.0f;
+    [SerializeField] private float groundedGravity = -5.0f;
 
     [Header("지면 체크")]
-    [SerializeField] LayerMask groundLayer;
-    [SerializeField] float groundCheckDistance = 0.15f;
+    [SerializeField] private LayerMask groundLayer;
+    [SerializeField] private float groundCheckDistance = 0.15f;
     [Tooltip("플레이어 원점에서 바닥까지 착지로 인정할 거리")]
-    [SerializeField, Min(0f)] float groundedDistance = 0.06f;
+    [SerializeField, Min(0f)] private float groundedDistance = 0.06f;
 
-    // 내부 계산용 변수
     private float gravity;
     private float verticalSpeed;
     private Vector3 inputVelocity;
 
     private readonly KnockbackMotion knockbackMotion = new();
-    private int knockbackReactionHash;
-    private readonly AttackReachMotion attackReachMotion = new();
-    private readonly AttackAdvanceMotion attackAdvanceMotion = new();
+    private readonly AttackReachMotion reachMotion = new();
+    private readonly AttackAdvanceMotion advanceMotion = new();
     private Player player;
-    private float attackReachContactEndTime;
-    private Enemy attackPressureTarget;
+    private float contactEndTime;
+    private Enemy pressureTarget;
     private Vector3 contactDirection;
     private DefenseType pressureDefense;
-    public float CurrentVerticalVelocity => verticalSpeed;
 
+    public float CurrentVerticalVelocity => verticalSpeed;
     public bool IsGrounded { get; private set; }
 
-    //================================== 주요 로직 =================================
+    private void Awake()
+    {
+        Controller = GetComponent<CharacterController>();
+        player = GetComponent<Player>();
+        gravity = -(2f * jumpHeight) / (timeToJump * timeToJump);
+    }
+
+    private void OnDisable()
+    {
+        ClearAttackReach();
+        StopAttackPressure();
+        StopKnockback();
+    }
 
     private void LateUpdate()
     {
-        StopFollowingIfReactionChanged();
-        if (attackReachMotion.TrackedTarget != null)
+        CheckKnockbackAnimation();
+        if (reachMotion.TrackedTarget != null)
             ValidateAttackReach(player.TargetingSystem.CurrentTarget);
         ValidateAttackPressure();
         if (!Controller.enabled)
@@ -65,69 +75,38 @@ public class PlayerMotor : MonoBehaviour
             Controller.Move(displacement);
     }
 
-    //================================== 초기화 및 정리 =================================
-
-    private void Awake()
-    {
-        Controller = GetComponent<CharacterController>();
-        player = GetComponent<Player>();
-        gravity = -(2 * jumpHeight) / (timeToJump * timeToJump);
-    }
-
-    private void OnDisable()
-    {
-        ClearAttackReach();
-        StopAttackPressure();
-        StopKnockback();
-    }
-
     //================================== 이동 및 회전 =================================
 
-    /// <summary>
-    /// 움직임 값 설정
-    /// </summary>
     public void SetMovement(Vector3 moveDirection)
     {
-        Transform trackedTarget = attackReachMotion.TrackedTarget;
+        Transform trackedTarget = reachMotion.TrackedTarget;
         if (trackedTarget != null && Vector3.Dot(moveDirection, trackedTarget.position - transform.position) < 0f)
             ClearAttackReach();
         inputVelocity = moveDirection;
     }
 
-    /// <summary>
-    /// 움직임 최종 적용
-    /// </summary>
     public void ApplyMovement()
     {
-        //수직 이동량
         if (IsGrounded && verticalSpeed < 0f)
-        {
             verticalSpeed = groundedGravity;
-        }
         else
-        {
-            float multiplier = verticalSpeed < 0f ? fallMultiplier : 1f;
-            verticalSpeed += gravity * multiplier * Time.deltaTime;
-        }
+            verticalSpeed += gravity * (verticalSpeed < 0f ? fallMultiplier : 1f) * Time.deltaTime;
+
         Vector3 velocity = inputVelocity;
         velocity.y += verticalSpeed;
-        Vector3 frameDisplacement = velocity * Time.deltaTime;
 
-        if ((Controller.Move(frameDisplacement) & CollisionFlags.Sides) != 0)
+        if ((Controller.Move(velocity * Time.deltaTime) & CollisionFlags.Sides) != 0)
             StopAttackReach();
 
         inputVelocity = Vector3.zero;
     }
 
-    /// <summary>
-    /// 루트모션시 움직임
-    /// </summary>
     public void ApplyRootMotion(Vector3 deltaPosition, Quaternion deltaRotation)
     {
-        StopFollowingIfReactionChanged();
-        if (knockbackReactionHash != 0)
+        CheckKnockbackAnimation();
+        if (knockbackMotion.HasTrackedAnimation)
             deltaPosition = knockbackMotion.ConstrainRootMotion(deltaPosition);
-        attackAdvanceMotion.TryApply(player.Combat.CurrentAttack, player.AnimatorController, transform.forward, 1f, ref deltaPosition);
+        advanceMotion.Apply(player.Combat.CurrentAttack, player.AnimatorController, transform.forward, ref deltaPosition);
         deltaPosition = ApplyAttackReach(deltaPosition);
         deltaPosition = ClampAttackAdvance(deltaPosition);
 
@@ -136,21 +115,14 @@ public class PlayerMotor : MonoBehaviour
         transform.rotation *= deltaRotation;
     }
 
-    /// <summary>
-    /// 특정 방향으로 회전처리
-    /// </summary>
     public void RotateToDirection(Vector3 direction)
     {
-        direction.y = 0;
+        direction.y = 0f;
         if (direction.sqrMagnitude < 0.01f)
             return;
-        Quaternion targetRotation = Quaternion.LookRotation(direction.normalized);
-        transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, rotationSpeed * Time.deltaTime);
+        transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(direction.normalized), rotationSpeed * Time.deltaTime);
     }
 
-    /// <summary>
-    /// 정해진 위치로 transform 설정
-    /// </summary>
     public void SetTransform(Vector3 position, Quaternion rotation)
     {
         inputVelocity = Vector3.zero;
@@ -160,28 +132,18 @@ public class PlayerMotor : MonoBehaviour
         StopAttackPressure();
 
         Controller.enabled = false;
-
         transform.SetPositionAndRotation(position, rotation);
-
         Controller.enabled = true;
     }
 
     //================================== 점프, 지면 판정 =================================
 
-    /// <summary>
-    /// 점프
-    /// </summary>
     public void Jump()
     {
         if (IsGrounded)
-        {
             verticalSpeed = Mathf.Abs(gravity) * timeToJump;
-        }
     }
 
-    /// <summary>
-    /// 지면 체크
-    /// </summary>
     public void HandleGroundCheck()
     {
         if (!Controller.enabled)
@@ -195,66 +157,47 @@ public class PlayerMotor : MonoBehaviour
         Vector3 sphereStart = transform.position + Vector3.up * (radius + probeOffset);
         float castDistance = probeOffset + Mathf.Max(0f, groundCheckDistance);
 
-        IsGrounded = Physics.SphereCast(
-            sphereStart, radius, Vector3.down, out RaycastHit hit, castDistance, groundLayer, QueryTriggerInteraction.Ignore)
+        IsGrounded = Physics.SphereCast(sphereStart, radius, Vector3.down, out RaycastHit hit, castDistance, groundLayer, QueryTriggerInteraction.Ignore)
             && Vector3.Angle(hit.normal, Vector3.up) <= Controller.slopeLimit
             && verticalSpeed <= 0f
             && hit.distance <= probeOffset + groundedDistance;
     }
 
-
     //================================== 넉백 및 피격 중 밀림 =================================
 
-    /// <summary>
-    /// 정해진 방향과 거리로 넉백 시작
-    /// </summary>
     public void StartKnockback(Vector3 direction, KnockbackSpec spec)
     {
         knockbackMotion.Ready(direction, spec);
-        knockbackReactionHash = player.AnimatorController.ReactionHash;
+        knockbackMotion.TrackAnimation(player.AnimatorController.TrackedAnimationHash);
     }
 
     public void StartKnockback(in DamageResult result)
     {
         if (result.DefenseType == DefenseType.None)
-        {
             ClearAttackReach();
-        }
         StartKnockback(result.HitDirection, KnockBackPolicy.DefenderKnockBack(result));
     }
 
-    /// <summary>
-    /// 넉백 종료
-    /// </summary>
-    public void StopKnockback()
-    {
-        knockbackMotion.Stop();
-        knockbackReactionHash = 0;
-    }
+    public void StopKnockback() => knockbackMotion.Stop();
 
-    private void StopFollowingIfReactionChanged()
+    private void CheckKnockbackAnimation()
     {
-        if (knockbackReactionHash != 0 && knockbackReactionHash != player.AnimatorController.ReactionHash)
-        {
-            knockbackMotion.StopFollowingAttack();
-            knockbackReactionHash = 0;
-        }
+        if (knockbackMotion.HasTrackedAnimation)
+            knockbackMotion.CheckAnimation(player.AnimatorController.TrackedAnimationHash);
     }
 
     public bool IsFollowingAttack(Transform source)
     {
-        StopFollowingIfReactionChanged();
+        CheckKnockbackAnimation();
         return knockbackMotion.IsFollowingAttack(source);
     }
 
-    public void FollowAttackPressure(Transform source, float gap)
-    {
-        knockbackMotion.FollowAttack(source, gap, transform.position);
-    }
+    public void FollowAttackPressure(Transform source) => knockbackMotion.FollowAttack(source, transform.position);
+    public void StopFollowingAttack(Transform source) => knockbackMotion.StopFollowingAttack(source);
 
     public Vector3 ApplyAttackPressureAdvance(Transform source, Vector3 requestedDelta)
     {
-        StopFollowingIfReactionChanged();
+        CheckKnockbackAnimation();
         if (!Controller.enabled)
             return Vector3.zero;
 
@@ -266,21 +209,13 @@ public class PlayerMotor : MonoBehaviour
         return transform.position - previousPosition;
     }
 
-    public void StopFollowingAttack(Transform source)
-    {
-        knockbackMotion.StopFollowingAttack(source);
-    }
-
     //================================== 공격 할 때 거리 보정 =================================
+
+    private float GetBodyWidth(Enemy target) => Controller.radius + target.Motor.BodyRadius;
 
     public void PrepareAttackReach(PlayerAttackData attack)
     {
-        attackAdvanceMotion.Begin(attack, transform, opening: player.Combat.FirstAttackData, sprint: player.Combat.SprintAttackData);
-        if (!attack.HasHitWindow)
-        {
-            ClearAttackReach();
-            return;
-        }
+        advanceMotion.Begin(attack, transform, null, player.Combat.FirstAttackData, player.Combat.SprintAttackData);
 
         Enemy target = player.TargetingSystem.CurrentTarget;
         if (!ValidateAttackReach(target))
@@ -288,16 +223,14 @@ public class PlayerMotor : MonoBehaviour
 
         Vector3 direction = target.transform.position - transform.position;
         direction.y = 0f;
-        float bodyWidth = Controller.radius + target.Motor.BodyRadius;
         Weapon weapon = player.Combat.CurrentWeapon;
-
-        float fallbackGap = Mathf.Max(bodyWidth, weapon.GetForwardReach(direction.normalized) + target.Motor.BodyRadius);
-        attackReachMotion.Begin(transform.position, target.transform, weapon.HitGroup, attack.MaxDistance, CombatSettings.Current.AttackReachExtraDistance, preserveContact: true, fallbackGap: fallbackGap);
+        float fallbackGap = Mathf.Max(GetBodyWidth(target), weapon.GetForwardReach(direction.normalized) + target.Motor.BodyRadius);
+        reachMotion.Begin(transform.position, target.transform, weapon.WeaponGroup, attack.MaxDistance, CombatSettings.Current.AttackReachExtraDistance, true, fallbackGap);
     }
 
     private Vector3 ApplyAttackReach(Vector3 deltaPosition)
     {
-        if (attackReachMotion.Target == null)
+        if (reachMotion.Target == null)
             return deltaPosition;
 
         Enemy target = player.TargetingSystem.CurrentTarget;
@@ -306,30 +239,32 @@ public class PlayerMotor : MonoBehaviour
 
         if (player.StateMachine.CurrentState is not PlayerAttackState attackState || !attackState.CanAssistAttackReach)
         {
-            attackReachMotion.Stop();
+            reachMotion.Stop();
             return deltaPosition;
         }
 
-        float bodyWidth = Controller.radius + target.Motor.BodyRadius;
-        return attackReachMotion.Apply(deltaPosition, transform.position, bodyWidth, CombatSettings.Current.AttackReachMaxForwardMultiplier);
+        return reachMotion.Apply(deltaPosition, transform.position, GetBodyWidth(target), CombatSettings.Current.AttackReachMaxForwardMultiplier);
     }
 
-    public void RecordAttackContact(Enemy target, in DamageResult result)
+    public void ApplyAttackContact(Enemy target, in DamageResult result)
     {
         if (target == null || target != player.TargetingSystem.CurrentTarget)
         {
             ClearAttackReach();
-            return;
+        }
+        else
+        {
+            float gap = KnockBackPolicy.GetAttackContactGap(result, GetBodyWidth(target), target.Motor.BodyRadius);
+            reachMotion.RecordContact(transform.position, target.transform, gap, result.Request.SourceWeapon.WeaponGroup);
+            contactEndTime = Time.time + CombatSettings.Current.AttackReachContactMemoryDuration;
         }
 
-        float gap = KnockBackPolicy.GetAttackContactGap(result, Controller.radius + target.Motor.BodyRadius, target.Motor.BodyRadius);
-        attackReachMotion.RecordContact(transform.position, target.transform, gap, result.Request.SourceWeapon.HitGroup);
-        attackReachContactEndTime = Time.time + CombatSettings.Current.AttackReachContactMemoryDuration;
+        if (KnockBackPolicy.CanApplyAttackPressure(result))
+            StartAttackPressure(target, result);
+        else
+            StopAttackPressure();
     }
 
-    /// <summary>
-    /// 공격보정이 유효한지
-    /// </summary>
     private bool ValidateAttackReach(Enemy target)
     {
         if (target == null)
@@ -338,134 +273,97 @@ public class PlayerMotor : MonoBehaviour
             return false;
         }
 
-        // 이전 대상의 기록은 버리되, 현재 락온 대상으로 새 보정은 시작할 수 있습니다.
-        Transform trackedTarget = attackReachMotion.TrackedTarget;
-        if ((trackedTarget != null && trackedTarget != target.transform) || (attackReachMotion.ContactTarget != null && Time.time >= attackReachContactEndTime))
-            ClearAttackReach();
-
         PlayerState currentState = player.StateMachine.CurrentState;
-        if (!CanKeepAttackReach(target, currentState))
+        EnemyAttackData enemyAttack = target.Combat.CurrentAttack;
+        bool canKeep = currentState is PlayerAttackState or PlayerGuardState or PlayerGroundedState
+            && player.Stats.CanAct
+            && target.CanBeAttackMovementTarget
+            && (enemyAttack == null || enemyAttack != target.Stats.Data.retreat)
+            && target.Sense.HasClearPathTo(player.cameraRoot.position);
+
+        if (!canKeep)
         {
             ClearAttackReach();
             return false;
         }
-        if (currentState is not PlayerAttackState)
+
+        // 이전 검격의 접촉이 끊겼어도 이번 표적은 유효하다. 다음 공격은 무기의 기본 거리에서 시작한다.
+        Transform trackedTarget = reachMotion.TrackedTarget;
+        bool targetChanged = trackedTarget != null && trackedTarget != target.transform;
+        bool contactExpired = reachMotion.ContactTarget != null && (Time.time >= contactEndTime
+            || !reachMotion.HasContact(target.transform, player.Combat.CurrentWeapon.WeaponGroup)
+            || !reachMotion.ValidateContact(transform.position, GetBodyWidth(target), CombatSettings.Current.AttackReachExtraDistance));
+        if (targetChanged || contactExpired)
+            ClearAttackReach();
+        else if (currentState is not PlayerAttackState)
             StopAttackReach();
         return true;
     }
 
-    private bool CanKeepAttackReach(Enemy target, PlayerState currentState)
-    {
-        // 가드와 지상 이동 중에는 추가 전진 없이 직전 접촉 기록만 유지할 수 있다.
-        if (currentState is not (PlayerAttackState or PlayerGuardState or PlayerGroundedState)
-            || !player.Stats.CanAct)
-            return false;
-
-        // 직전 기록은 같은 적과 같은 무기 그룹에만 사용할 수 있다.
-        if (attackReachMotion.ContactTarget != null
-            && !attackReachMotion.HasContact(target.transform, player.Combat.CurrentWeapon.HitGroup))
-            return false;
-
-        // 쓰러졌거나 무적인 적, 후퇴 공격 중인 적에게는 따라붙지 않는다.
-        if (!target.CanBeAttackMovementTarget)
-            return false;
-        EnemyAttackData currentAttack = target.Combat.CurrentAttack;
-        if (currentAttack != null && currentAttack == target.Stats.Data.retreatAttack)
-            return false;
-
-        // 장애물과 직전 접촉에서 벗어난 거리를 확인한다.
-        if (!target.Sense.HasClearPathTo(player.cameraRoot.position))
-            return false;
-        float bodyWidth = Controller.radius + target.Motor.BodyRadius;
-        return attackReachMotion.ValidateContact(transform.position, bodyWidth, CombatSettings.Current.AttackReachExtraDistance);
-    }
-
-    public void StopAttackReach()
-    {
-        attackReachMotion.Stop();
-    }
+    public void StopAttackReach() => reachMotion.Stop();
 
     private void ClearAttackReach()
     {
-        attackReachMotion.Clear();
-        attackReachContactEndTime = 0f;
+        reachMotion.Clear();
+        contactEndTime = 0f;
     }
 
-    //================================== 공격 받을 떄 보정 =================================
+    //================================== 공격 받을 때 보정 =================================
 
-    public void StartAttackPressure(Enemy target, in DamageResult result)
+    private void StartAttackPressure(Enemy target, in DamageResult result)
     {
         Vector3 direction = target != null ? target.transform.position - transform.position : Vector3.zero;
         direction.y = 0f;
-        if (target == null || direction.sqrMagnitude < 0.0001f || !CanContinueAttackPressure(requireActive: true)
-            || !target.Combat.CanReceiveAttackPressure(direction.normalized, result.DefenseType))
-        {
-            StopAttackPressure();
-            return;
-        }
-
+        bool canStart = target != null && direction.sqrMagnitude >= 0.0001f && CanContinuePressure(true)
+            && target.Combat.CanReceiveAttackPressure(direction.normalized, result.DefenseType);
         StopAttackPressure();
-        attackPressureTarget = target;
-        float bodyWidth = Controller.radius + target.Motor.BodyRadius;
-        float goalGap = KnockBackPolicy.GetAttackPressureGap(result, bodyWidth, target.Motor.BodyRadius);
+        if (!canStart)
+            return;
+
+        pressureTarget = target;
         contactDirection = direction.normalized;
         pressureDefense = result.DefenseType;
-        target.Motor.FollowAttackPressure(transform, goalGap);
+        target.Motor.FollowAttackPressure(transform);
     }
 
     private Vector3 ClampAttackAdvance(Vector3 deltaPosition)
     {
         bool hasPressure = ValidateAttackPressure();
-        Enemy target = hasPressure ? attackPressureTarget : player.TargetingSystem.CurrentTarget;
-        if (target == null || (!hasPressure && attackReachMotion.Target != target.transform))
+        Enemy target = hasPressure ? pressureTarget : player.TargetingSystem.CurrentTarget;
+        if (target == null || (!hasPressure && reachMotion.Target != target.transform))
             return deltaPosition;
 
         Vector3 targetPosition = target.transform.position;
         if (hasPressure)
             targetPosition += target.Motor.ApplyAttackPressureAdvance(transform, deltaPosition);
-        Vector3 direction = targetPosition - transform.position;
-        direction.y = 0f;
-        float currentDistance = direction.magnitude;
-        if (currentDistance < 0.0001f)
-            return deltaPosition;
-        direction /= currentDistance;
-        float bodyWidth = Controller.radius + target.Motor.BodyRadius;
-        return KnockBackPolicy.ClampAdvance(deltaPosition, direction, currentDistance, bodyWidth);
+        return KnockBackPolicy.ClampAdvance(deltaPosition, targetPosition - transform.position, GetBodyWidth(target));
     }
 
     private bool ValidateAttackPressure()
     {
-        if (attackPressureTarget == null)
+        if (pressureTarget == null)
             return false;
 
-        if (!KnockBackPolicy.TryGetAttackPressureGeometry(attackPressureTarget.transform.position - transform.position, contactDirection, out Vector3 directionToTarget, out float lateralDistance)
-            || !CanContinueAttackPressure()
-            || player.IsLockOn && player.TargetingSystem.CurrentTarget.transform != attackPressureTarget.transform
-            || !attackPressureTarget.Combat.CanReceiveAttackPressure(directionToTarget, pressureDefense)
-            || !attackPressureTarget.Motor.IsFollowingAttack(transform)
-            || lateralDistance > Controller.radius + attackPressureTarget.Motor.BodyRadius)
-        {
+        bool canKeep = KnockBackPolicy.TryGetAttackPressureGeometry(pressureTarget.transform.position - transform.position, contactDirection, out Vector3 directionToTarget, out float lateralDistance)
+            && CanContinuePressure()
+            && (!player.IsLockOn || player.TargetingSystem.CurrentTarget.transform == pressureTarget.transform)
+            && pressureTarget.Combat.CanReceiveAttackPressure(directionToTarget, pressureDefense)
+            && pressureTarget.Motor.IsFollowingAttack(transform)
+            && lateralDistance <= GetBodyWidth(pressureTarget);
+
+        if (!canKeep)
             StopAttackPressure();
-            return false;
-        }
-
-        return true;
+        return canKeep;
     }
 
-    private bool CanContinueAttackPressure(bool requireActive = false)
-    {
-        return player.isActiveAndEnabled
-            && player.Stats.CanAct
-            && player.StateMachine?.CurrentState is PlayerAttackState attackState
-            && (requireActive
-            ? attackState.CanApplyAttackPressure
-            : attackState.CanMaintainAttackPressure);
-    }
+    private bool CanContinuePressure(bool requireActive = false) =>
+        player.isActiveAndEnabled && player.Stats.CanAct && player.StateMachine?.CurrentState is PlayerAttackState attackState
+        && (requireActive ? attackState.CanStartAttackPressure : attackState.CanMaintainAttackPressure);
 
     public void StopAttackPressure()
     {
-        if (attackPressureTarget != null)
-            attackPressureTarget.Motor.StopFollowingAttack(transform);
-        attackPressureTarget = null;
+        if (pressureTarget != null)
+            pressureTarget.Motor.StopFollowingAttack(transform);
+        pressureTarget = null;
     }
 }

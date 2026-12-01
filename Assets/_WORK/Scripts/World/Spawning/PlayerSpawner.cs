@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using System;
+using UnityEngine;
 
 public class PlayerSpawner
 {
@@ -15,9 +16,9 @@ public class PlayerSpawner
     private PlayerSpawner(GameObject playerPrefab)
     {
         if (playerPrefab == null)
-            throw new System.ArgumentNullException(nameof(playerPrefab), "플레이어 프리팹이 연결되지 않았습니다.");
+            throw new ArgumentNullException(nameof(playerPrefab), "플레이어 프리팹이 연결되지 않았습니다.");
         if (!playerPrefab.TryGetComponent(out Player playerComponent))
-            throw new System.ArgumentException("플레이어 프리팹의 루트에 Player 컴포넌트가 필요합니다.", nameof(playerPrefab));
+            throw new ArgumentException("플레이어 프리팹의 루트에 Player 컴포넌트가 필요합니다.", nameof(playerPrefab));
 
         this.playerPrefab = playerComponent;
     }
@@ -53,9 +54,9 @@ public class PlayerSpawner
         }
         // 데이터가 없으면 초기화할 수 없으므로 생성하기 전에 호출 오류를 알립니다.
         if (playerData == null)
-            throw new System.ArgumentNullException(nameof(playerData));
+            throw new ArgumentNullException(nameof(playerData));
         if (spawnPoint == null)
-            throw new System.InvalidOperationException("플레이어를 생성할 SpawnPoint가 등록되지 않았습니다.");
+            throw new InvalidOperationException("플레이어를 생성할 SpawnPoint가 등록되지 않았습니다.");
 
         spawnPoint.GetPositionAndRotation(out Vector3 finalPosition, out Quaternion finalRotation);
 

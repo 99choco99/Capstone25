@@ -1,42 +1,22 @@
 using UnityEngine;
 
-public enum ActionCommand
-{
-    None,
-    Attack,
-    Guard,
-    Dodge,
-    Jump
-}
+public enum ActionCommand { None, Attack, Guard, Dodge, Jump }
 
 public class PlayerInputBuffer
 {
-    private struct BufferedInput
-    {
-        public ActionCommand Command;
-        public float ExpiresAt;
+    private ActionCommand command;
+    private float expiresAt;
 
-        public bool IsValid => Command != ActionCommand.None && Time.time <= ExpiresAt;
+    public void Set(ActionCommand cmd)
+    {
+        command = cmd;
+        expiresAt = Time.time + CombatSettings.Current.PlayerInputBufferTime;
     }
 
-    private BufferedInput bufferedInput;
-
-    public void SetBufferedCommand(ActionCommand cmd)
+    public ActionCommand Read()
     {
-        bufferedInput = new BufferedInput
-        {
-            Command = cmd,
-            ExpiresAt = Time.time + CombatSettings.Current.PlayerInputBufferTime
-        };
-    }
-
-    /// <summary>
-    /// 버퍼값 읽기만
-    /// </summary>
-    public ActionCommand ReadBufferedCommand()
-    {
-        if (bufferedInput.IsValid)
-            return bufferedInput.Command;
+        if (command != ActionCommand.None && Time.time <= expiresAt)
+            return command;
 
         Clear();
         return ActionCommand.None;
@@ -44,6 +24,7 @@ public class PlayerInputBuffer
 
     public void Clear()
     {
-        bufferedInput = default;
+        command = ActionCommand.None;
+        expiresAt = 0f;
     }
 }

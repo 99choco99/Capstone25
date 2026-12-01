@@ -1,6 +1,7 @@
 ﻿using UnityEngine;
 using System;
 using System.Collections.Generic;
+using UnityEngine.SceneManagement;
 
 public enum UIPanelType
 {
@@ -182,7 +183,7 @@ public class UIPanelManager : MonoBehaviour
 
     private void OnEscapeInput()
     {
-        string sceneName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+        string sceneName = SceneManager.GetActiveScene().name;
         if (sceneName == SceneName.Login || sceneName == SceneName.Loading
             || GameManager.Instance != null && GameManager.Instance.IsChangingScene)
             return;

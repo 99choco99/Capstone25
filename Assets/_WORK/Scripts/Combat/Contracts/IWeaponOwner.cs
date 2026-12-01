@@ -11,7 +11,7 @@ public interface IWeaponOwner
     Faction OwnerFaction { get; }
     
     /// <summary>
-    /// 이미 피해를 줬는지?
+    /// 이 타격창에서 이미 접촉을 처리한 대상인지 확인합니다.
     /// </summary>
     bool HasProcessedTarget(IDamageable target);
     void OnWeaponHit(IDamageable target, Collider targetCollider, Weapon weapon, Vector3 hitPoint);

@@ -26,20 +26,17 @@ internal sealed class AttackAdvanceMotion
         advance = actor?.FindAdvance(attack);
     }
 
-    internal bool TryApply(AttackData attack, AnimationController animation, Vector3 forward,
-        float multiplier, ref Vector3 displacement)
+    internal void Apply(AttackData attack, AnimationController animation, Vector3 forward, ref Vector3 displacement)
     {
-        if (advance == null || advance.attack != attack
-            || !animation.TryGetAttackProgress(attack.AnimationHash, out float frame, out _))
-            return false;
+        if (attack == null || advance == null || advance.attack != attack || !animation.GetFrame(attack.AnimationHash, out float frame))
+            return;
 
         forward.y = 0f;
         forward.Normalize();
-        float distance = advance.Evaluate(frame, multiplier);
+        float distance = advance.Evaluate(frame);
         float step = distance - previousDistance;
         // 충돌이나 최소 간격으로 잘린 이동을 다음 틱에 다시 밀어 넣지 않습니다.
         previousDistance = distance;
         displacement += forward * (step - Vector3.Dot(displacement, forward));
-        return true;
     }
 }

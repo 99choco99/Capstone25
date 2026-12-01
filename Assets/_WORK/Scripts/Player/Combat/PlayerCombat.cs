@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using SoundEffectManager;
 using UnityEngine;
 
@@ -15,23 +16,17 @@ public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefenser
     public PlayerAttackData SprintAttackData;
     public PlayerAttackData CurrentAttack { get; private set; }
 
-    public DefenseType CurrentDefenseType { get; set; } = DefenseType.None;
-
     [Header("방어 설정")]
-    [SerializeField, Range(0f, 180f)]
-    private float guardAngle = 120f;
+    [SerializeField, Range(0f, 180f)] private float guardAngle = 120f;
 
-    private readonly HitTargetTracker hitTargets = new();
+    private readonly HashSet<IDamageable> hitTargets = new();
     private float nextAttackTime;
 
     public bool IsAttackCommitted { get; private set; }
     public bool CanStartAttack => Time.time >= nextAttackTime;
 
-    //이벤트
     public event Action<float> AttackCommitted;
     public event Action AttackEnded;
-
-    //============ 초기화와 비활성화 ============
 
     private void Awake()
     {
@@ -39,39 +34,29 @@ public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefenser
         CurrentWeapon = GetComponentInChildren<Weapon>();
     }
 
-    private void OnDisable()
+    private void OnDisable() => nextAttackTime = 0f;
+
+    //===================== 공격 준비와 시작 =======================
+
+    public void PrepareAttack(PlayerAttackData attackData)
     {
-        nextAttackTime = 0f;
-    }
-
-    //============ 공격 준비와 시작 ============
-
-    /// <summary>
-    /// 현재 공격할 데이터 세팅
-    /// </summary>
-    public void SetCurrentAttackData(PlayerAttackData attackData)
-    {
-        EndCurrentAttack();
-        player.Motor.StopAttackPressure();
-
+        CloseHitWindow();
         CurrentAttack = attackData;
+        player.Motor.PrepareAttackReach(attackData);
+        CurrentWeapon.ResetHitPoints();
     }
 
-    /// <summary>
-    /// 공격이 확정됐을 때 이벤트 발송
-    /// </summary>
-    public void CommitCurrentAttack(float expectedActiveAt)
+    public void CommitAttack(float currentFrame)
     {
-        if (CurrentAttack == null || IsAttackCommitted)
+        PlayerAttackData attack = CurrentAttack;
+        if (attack == null || IsAttackCommitted || currentFrame < attack.commitFrame)
             return;
 
+        float remainingUntilActive = Mathf.Max(0f, (attack.ActiveStartFrame - currentFrame) / attack.FramesPerSecond);
         IsAttackCommitted = true;
-        AttackCommitted?.Invoke(expectedActiveAt);
+        AttackCommitted?.Invoke(Time.time + remainingUntilActive);
     }
 
-    /// <summary>
-    /// 플레이어의 공격 판정 시작
-    /// </summary>
     public void OpenAttackHitWindow()
     {
         hitTargets.Clear();
@@ -80,10 +65,23 @@ public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefenser
             SoundManager.Instance.Play(SfxKeys.Attack, CurrentWeapon.transform.position);
     }
 
-    //============ 공격 접촉과 반응 ============
+    internal void UpdateAttackHitWindow(float previousFrame, float currentFrame)
+    {
+        PlayerAttackData attack = CurrentAttack;
+        if (attack == null || !CurrentWeapon.ReadCurrentHitPoints())
+            return;
+
+        if (IsAttackCommitted)
+            CurrentWeapon.CheckHitWindow(previousFrame, currentFrame, attack.ActiveStartFrame, attack.RecoveryStartFrame);
+
+        if (CurrentAttack == attack)
+            CurrentWeapon.RememberHitPoints();
+    }
+
+    //======================== 공격 접촉과 반응 ===========================
 
     /// <summary>
-    /// 무기에 닿았을 때 호출, 데미지 파이프라인의 첫번째 지점
+    /// 무기가 상대에게 닿았을 때 데미지 파이프라인 시작점
     /// </summary>
     public void OnWeaponHit(IDamageable target, Collider targetCollider, Weapon weapon, Vector3 hitPoint)
     {
@@ -91,66 +89,49 @@ public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefenser
             return;
 
         Vector3 hitDirection = targetCollider.transform.position - transform.position;
+        DamageRequest request = new (weapon, CurrentAttack, hitPoint, hitDirection, player.Stats.DamageScale);
 
-        DamageRequest request = DamageRequest.AttackDamage(weapon, CurrentAttack, hitPoint, hitDirection, player.Stats.DamageScale);
+        if (!hitTargets.Add(target))
+            return;
 
-        if (hitTargets.RequestDamage(target, request, out DamageResult result))
-        {
-            AcceptedAttack(targetCollider, result);
-        }
-    }
+        if (!target.ReceiveDamage(request, out DamageResult result))
+            return;
 
-    private void AcceptedAttack(Collider targetCollider, in DamageResult result)
-    {
         Enemy enemy = targetCollider.GetComponentInParent<Enemy>();
-
-        player.Motor.RecordAttackContact(enemy, result);
-        if (KnockBackPolicy.CanApplyAttackPressure(result))
-            player.Motor.StartAttackPressure(enemy, result);
-        else
-            player.Motor.StopAttackPressure();
+        player.Motor.ApplyAttackContact(enemy, result);
 
         if (HitStopManager.Instance != null)
             HitStopManager.Instance.HitStop(result);
 
-        player.StateMachine?.CurrentState?.HandleAttackAccepted(result);
-
-        //공격자 넉백
-        if (result.IsParryRebound && player.Stats.CanAct && !player.Execution.IsExecuting)
-            player.Motor.StartKnockback(-result.HitDirection, KnockBackPolicy.AttackerKnockBack(result));
+        player.StateMachine?.CurrentState?.AttackAccepted(result);
     }
 
-    public bool HasProcessedTarget(IDamageable target) => hitTargets.HasProcessedTarget(target);
+    public bool HasProcessedTarget(IDamageable target) => hitTargets.Contains(target);
 
     //============ 공격 종료와 재공격 대기 ============
 
-    /// <summary>
-    /// 플레이어 공격 판정 끝
-    /// </summary>
-    public void EndAttack(bool preservePressure = false)
+    public void CloseHitWindow(bool preservePressure = false)
     {
         if (!preservePressure)
             player.Motor.StopAttackPressure();
         if (CurrentWeapon != null)
             CurrentWeapon.CloseHitWindow();
 
-        EndCurrentAttack();
-    }
-
-    /// <summary>
-    /// 공격 끝, 마무리 작업
-    /// </summary>
-    private void EndCurrentAttack()
-    {
-        bool shouldNotify = CurrentAttack != null && IsAttackCommitted;
-        CurrentAttack = null;
+        bool notify = CurrentAttack != null && IsAttackCommitted;
         IsAttackCommitted = false;
-
-        if (shouldNotify)
+        if (notify)
             AttackEnded?.Invoke();
     }
 
-    public void PreserveAttackRecovery(PlayerAttackData attackData, float currentFrame)
+    public void EndAttack(bool preservePressure = false)
+    {
+        player.Motor.StopAttackReach();
+        CloseHitWindow(preservePressure);
+        CurrentAttack = null;
+    }
+
+    /// <summary>평캔 방지. 평타 -> 가드 -> 평타 때 남은 공격 딜레이를 기억</summary>
+    public void KeepAttackDelay(PlayerAttackData attackData, float currentFrame)
     {
         float remainingFrames = Mathf.Max(0f, attackData.comboStartFrame - currentFrame);
         nextAttackTime = Mathf.Max(nextAttackTime, Time.time + remainingFrames / attackData.FramesPerSecond);
@@ -158,29 +139,23 @@ public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefenser
 
     //============ 방어와 압박 수신 ============
 
-    /// <summary>
-    /// 방어 유형 최종 결정
-    /// </summary>
     public DefenseType DecideDefense(in DamageRequest request)
     {
-        return DefenseResolver.Resolve(CurrentDefenseType, request, transform.forward, guardAngle);
+        if (player.StateMachine?.CurrentState is not PlayerGuardState guardState)
+            return DefenseType.None;
+
+        return DefenseRules.GetDefenseResult(guardState.GetDefense(), request, transform.forward, guardAngle);
     }
 
     public bool CanReceiveAttackPressure(Vector3 hitDirection, DefenseType defense)
     {
-        if (!player.isActiveAndEnabled
-            || !player.Motor.Controller.enabled
-            || !player.Stats.CanAct
-            || player.Stats.IsInvincible
-            || player.Execution.IsExecuting)
+        if (!player.isActiveAndEnabled || !player.Motor.Controller.enabled || !player.Stats.CanAct || player.Stats.IsInvincible || player.Execution.IsExecuting)
             return false;
 
         PlayerState currentState = player.StateMachine?.CurrentState;
         if (defense == DefenseType.None)
-            return currentState is PlayerHitState
-                || (currentState is PlayerGuardState guardState && guardState.IsRecoveringFromHit);
+            return currentState is PlayerHitState || (currentState is PlayerGuardState guardState && guardState.IsRecoveringFromHit);
 
-        // 앞에서 때리는건지 아닌지 검사
-        return currentState is PlayerGuardState && DefenseResolver.IsAttackFromFront(transform.forward, hitDirection, guardAngle);
+        return currentState is PlayerGuardState && DefenseRules.IsFrontAttack(transform.forward, hitDirection, guardAngle);
     }
 }

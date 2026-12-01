@@ -11,28 +11,17 @@ public abstract class PlayerState : State
         this.stateMachine = stateMachine;
     }
 
-    public virtual void HandleDamage(DamageResult result)
+    /// <summary>Heavy의 직접 피격은 다운, 나머지는 일반 피격으로 처리합니다.</summary>
+    public virtual void ReactToDamage(DamageResult result)
     {
-        if (result.DefenseType == DefenseType.None && result.Request.HitReaction == HitReactionType.Knockdown)
+        if (result.DefenseType == DefenseType.None && result.Request.KnockBackLevel == KnockBackLevel.Heavy)
         {
-            if (stateMachine.CurrentState == stateMachine.PlayerKnockdownState)
-                stateMachine.PlayerKnockdownState.RestartHit();
-            else
-                stateMachine.TransitionTo(stateMachine.PlayerKnockdownState);
+            stateMachine.PlayerKnockdownState.EnterOrRestart();
             return;
         }
 
-        if (stateMachine.CurrentState == stateMachine.PlayerHitState)
-        {
-            stateMachine.PlayerHitState.RestartHit(result);
-            return;
-        }
-
-        stateMachine.PlayerHitState.SetHitData(result);
-        stateMachine.TransitionTo(stateMachine.PlayerHitState);
+        stateMachine.PlayerHitState.EnterOrRestart(result);
     }
-
-    public virtual void HandleInput() => HandleInput(player.InputBuffer.ReadBufferedCommand());
 
     protected void HandleInput(ActionCommand cmd)
     {
@@ -41,12 +30,8 @@ public abstract class PlayerState : State
         // 지면 판정이 잠깐 끊겨도 점프 입력을 소비하지 않고, 버퍼 유효 시간 동안 다시 확인한다.
         if (cmd == ActionCommand.Jump && !player.Motor.IsGrounded)
             return;
-        if (cmd == ActionCommand.Attack && !player.Combat.CanStartAttack)
-        {
-            if (RequestDeathblow())
-                player.InputBuffer.Clear();
+        if (cmd == ActionCommand.Attack && (RequestDeathblow() || !player.Combat.CanStartAttack))
             return;
-        }
         player.InputBuffer.Clear();
         switch (cmd)
         {
@@ -54,13 +39,10 @@ public abstract class PlayerState : State
                 OnAttackCommand();
                 break;
             case ActionCommand.Dodge:
-                OnDodgeCommand();
+                stateMachine.TransitionTo(stateMachine.PlayerDodgeState);
                 break;
             case ActionCommand.Jump:
-                OnJumpCommand();
-                break;
-            case ActionCommand.Guard:
-                OnGuardCommand();
+                stateMachine.TransitionTo(stateMachine.PlayerJumpState);
                 break;
         }
     }
@@ -69,21 +51,33 @@ public abstract class PlayerState : State
     {
     }
 
-    protected virtual void OnDodgeCommand()
+    protected void StopActionMotion(bool stopKnockback = true)
     {
-        stateMachine.TransitionTo(stateMachine.PlayerDodgeState);
+        player.Motor.SetMovement(Vector3.zero);
+        if (stopKnockback)
+            player.Motor.StopKnockback();
+        player.Combat.EndAttack();
     }
 
-    protected virtual void OnJumpCommand()
+    /// <summary>
+    /// 특정 state에서 움직임을 구현해야할 때 사용할 함수, 애니메이션도 같이 됨.
+    /// </summary>
+    protected void UpdateLocomotionAnimation(Vector3 moveDir, bool isSprinting = false)
     {
-        if (player.Motor.IsGrounded)
+        if (moveDir.sqrMagnitude < 0.0001f)
         {
-            stateMachine.TransitionTo(stateMachine.PlayerJumpState);
+            player.AnimatorController.UpdateLocomotion(0f, 0f);
+            return;
         }
-    }
 
-    protected virtual void OnGuardCommand()
-    {
+        if (isSprinting)
+        {
+            player.AnimatorController.UpdateLocomotion(0f, player.InputHandler.MoveAmount, true);
+            return;
+        }
+
+        Vector2 input = GetLocomotionInput(moveDir);
+        player.AnimatorController.UpdateLocomotion(input.x, input.y);
     }
 
     protected Vector2 GetLocomotionInput(Vector3 moveDir)
@@ -97,13 +91,13 @@ public abstract class PlayerState : State
         return new Vector2(0f, player.InputHandler.MoveAmount);
     }
 
+    /// <summary>
+    /// 특정 state에서 회전을 구현해야 할 때 사용할 함수
+    /// </summary>
     protected void RotateToTargetOrMove(Vector3 moveDir)
     {
-        Vector3 direction;
-        if (player.IsLockOn)
-            direction = player.TargetingSystem.CurrentTarget.transform.position - player.transform.position;
-        else
-            direction = moveDir;
+        Vector3 direction = player.IsLockOn
+            ? player.TargetingSystem.CurrentTarget.transform.position - player.transform.position : moveDir;
 
         player.Motor.RotateToDirection(direction);
     }
@@ -113,11 +107,10 @@ public abstract class PlayerState : State
     /// </summary>
     protected bool RequestDeathblow()
     {
-        if (player.TargetingSystem == null)
-            return false;
-        if (!player.TargetingSystem.GetDeathblowPlan(out DeathblowPlan plan))
+        if (player.TargetingSystem == null || !player.TargetingSystem.GetDeathblowPlan(out DeathblowPlan plan))
             return false;
 
+        player.InputBuffer.Clear();
         stateMachine.EnterDeathblow(plan);
         return true;
     }

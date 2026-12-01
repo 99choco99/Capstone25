@@ -14,7 +14,6 @@ MonoBehaviour:
   m_EditorClassIdentifier:
   damage: 72
   postureDamage: 18
-  OverrideDefensePostureDamage: 1
   GuardPostureDamage: 18
   ParryPostureDamage: 9
   DeflectedPostureDamage: 30
@@ -22,22 +21,17 @@ MonoBehaviour:
   type: 0
   deflectResponse: 1
   NextComboAttack: {fileID: 11400000, guid: abb43df039396994ed9163397991cdce, type: 2}
-  ParryComboAttack: {fileID: 11400000, guid: abb43df039396994ed9163397991cdce, type: 2}
+  NextAttackIfParried: {fileID: 0}
   NextComboStartFrame: 47
-  ResistWindUpHit: 1
+  WindUpResistanceStartFrame: 0
   animationClip: {fileID: 7139934645174251864, guid: ddf585c7073d4698854feb8a16e02723, type: 3}
-  AfterHit: 1
-  AfterGuard: 1
-  AfterParry: 3
-  AfterMiss: 3
   ResponseOpportunityDuration: 1.26666667
   animationStateName: ComboFollow
   animationSpeed: 1
   totalFrames: 94
   activeStartFrame: 26
   recoveryStartFrame: 43
-  hasHitWindow: 1
-  playbackSpeed:
+  playSpeed:
     serializedVersion: 2
     m_Curve:
     - serializedVersion: 3
@@ -98,19 +92,16 @@ MonoBehaviour:
     m_PostInfinity: 2
     m_RotationOrder: 4
   maxDistance: 2.15
-  weight: 0
-  selectionContexts: 0
-  attackCooldown: 0
+  attackWeight: 0
+  allowedSituations: 0
   RequireContactForCombo: 1
-  minDistance: 0.0
-  GuardComboAttack: {fileID: 11400000, guid: abb43df039396994ed9163397991cdce, type: 2}
-  Followup: 1
-  hitGroup: 0
+  minStartDistance: 0.0
+  NextAttackIfBlocked: {fileID: 11400000, guid: abb43df039396994ed9163397991cdce, type: 2}
+  weaponGroup: 0
   preferredStartDistance: 1.075
-  startDistanceTolerance: 0.12
+  startRangeMargin: 0.12
   hitWindows:
   - weapon: 2
     startFrame: 26
     endFrame: 43
     damageMultiplier: 1
-    postureMultiplier: 1

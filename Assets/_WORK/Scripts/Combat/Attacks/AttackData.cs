@@ -37,12 +37,6 @@ public enum AttackPhase
     Rebound
 }
 
-public enum HitReactionType
-{
-    [InspectorName("일반 피격")] Normal,
-    [InspectorName("다운")] Knockdown
-}
-
 public class AttackData : ScriptableObject
 {
     public const float FrameRate = 60f;
@@ -56,9 +50,9 @@ public class AttackData : ScriptableObject
     public float postureDamage;
 
     [Header("방어 결과별 체간 피해")]
-    [Tooltip("지정하면 공통 비율 대신 이 기술의 가드·패링 체간 피해를 사용합니다. 플레이어는 공격력 1 기준이며, 공격자 성장과 개별 타격 배율을 한 번씩 적용합니다.")]
-    public bool OverrideDefensePostureDamage;
+    [Tooltip("가드에 성공한 수비자의 체간 피해입니다. 공격자의 성장과 개별 타격 배율을 적용합니다.")]
     [Min(0f)] public float GuardPostureDamage;
+    [Tooltip("패링에 성공한 수비자의 체간 피해입니다. 공격자의 성장과 개별 타격 배율을 적용합니다.")]
     [Min(0f)] public float ParryPostureDamage;
     [Tooltip("패링당한 공격자에게 쌓이는 기본 체간 피해입니다. 공격자의 레벨 보정 대신 패링한 플레이어의 공격력 배율을 적용합니다.")]
     [Min(0f)] public float DeflectedPostureDamage;
@@ -68,7 +62,7 @@ public class AttackData : ScriptableObject
     [InspectorName("피격 강도"), SerializeField] private KnockBackLevel impactLevel = KnockBackLevel.Light;
     public KnockBackLevel ImpactLevel => impactLevel;
 
-    [Tooltip("미지정이면 피격 강도의 공통 설정을 사용합니다. 프리셋에서 선택한 항목만 덮어쓰며, 피해량·가드·패링 가능 여부와 등급별 재방어 대기는 바꾸지 않습니다.")]
+    [Tooltip("미지정이면 피격 강도의 공통 설정을 사용합니다. 지정하면 수비자 밀림은 프로필 값을 사용합니다. 피해량·가드·패링 가능 여부와 등급별 재방어 대기는 바뀌지 않습니다.")]
     [InspectorName("반응 프리셋 (선택)"), SerializeField] private AttackImpactProfile impactProfile;
     public AttackImpactProfile ImpactProfile => impactProfile;
 
@@ -113,10 +107,6 @@ public class AttackData : ScriptableObject
     public virtual float ActiveStartFrame => activeStartFrame;
     public virtual float RecoveryStartFrame => recoveryStartFrame;
 
-    [SerializeField] private bool hasHitWindow = true;
-
-    /// <summary>
-    /// 공격 판정이 있는 동작인가
-    /// </summary>
-    public bool HasHitWindow => hasHitWindow;
+    /// <summary>플레이어 공격은 항상 타격창이 있고, 적은 등록된 타격 구간이 있을 때만 판정합니다.</summary>
+    public virtual bool HasHitWindow => true;
 }

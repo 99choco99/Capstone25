@@ -14,7 +14,6 @@ MonoBehaviour:
   m_EditorClassIdentifier:
   damage: 96
   postureDamage: 27
-  OverrideDefensePostureDamage: 1
   GuardPostureDamage: 27
   ParryPostureDamage: 13.5
   DeflectedPostureDamage: 30
@@ -24,20 +23,15 @@ MonoBehaviour:
   deflectResponse: 0
   NextComboAttack: {fileID: 0}
   NextComboStartFrame: 0
-  ResistWindUpHit: 0
+  WindUpResistanceStartFrame: -1
   animationClip: {fileID: 7400000, guid: f45a26394c3d8d34e828e0c53d96040e, type: 2}
-  AfterHit: 1
-  AfterGuard: 1
-  AfterParry: 3
-  AfterMiss: 3
   ResponseOpportunityDuration: 0.90000000
   animationStateName: ReenterAttack
   animationSpeed: 1
   totalFrames: 57
   activeStartFrame: 19
   recoveryStartFrame: 28
-  hasHitWindow: 1
-  playbackSpeed:
+  playSpeed:
     serializedVersion: 2
     m_Curve:
     - serializedVersion: 3
@@ -98,27 +92,22 @@ MonoBehaviour:
     m_PostInfinity: 2
     m_RotationOrder: 4
   maxDistance: 2.9
-  weight: 0
-  selectionContexts: 0
-  attackCooldown: 0
+  attackWeight: 0
+  allowedSituations: 0
   RequireContactForCombo: 0
-  minDistance: 2.5
-  GuardComboAttack: {fileID: 0}
-  ParryComboAttack: {fileID: 0}
-  Followup: 1
-  hitGroup: 0
+  minStartDistance: 2.5
+  NextAttackIfBlocked: {fileID: 0}
+  NextAttackIfParried: {fileID: 0}
+  weaponGroup: 0
   preferredStartDistance: 2.7
-  startDistanceTolerance: 0.15
-  AdvanceMotionMultiplier: 1
+  startRangeMargin: 0.15
   hitWindows:
   - weapon: 1
     startFrame: 19
     endFrame: 28
     damageMultiplier: 0.5
-    postureMultiplier: 0.5
   - weapon: 2
     startFrame: 19
     endFrame: 28
     damageMultiplier: 0.5
-    postureMultiplier: 0.5
-  startMaxDistance: 2.9
+  maxStartDistance: 2.9

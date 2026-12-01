@@ -12,13 +12,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d3003779860b4be6a654ada7da7493af, type: 3}
   m_Name: PlayerComboContact
   m_EditorClassIdentifier: Assembly-CSharp::AttackImpactProfile
-  OverrideKnockback: 1
   Knockback:
     DirectHit:
-      Distance: 1.1
+      Distance: 1.25
       Duration: 0.3
     Guard:
-      Distance: 1.1
+      Distance: 1.25
       Duration: 0.26
     Parry:
       Distance: 0.28
@@ -65,9 +64,8 @@ MonoBehaviour:
       m_PreInfinity: 2
       m_PostInfinity: 2
       m_RotationOrder: 4
-  ContactSeparationDistanceLimit: -1
+  ContactSeparationDistanceLimit: 1.25
   GuardMotion: 0
-  ForceHeavyRebound: 0
   UseHeavyDefenseFeedback: 0
   OverrideReactionSettings: 0
   Reaction:

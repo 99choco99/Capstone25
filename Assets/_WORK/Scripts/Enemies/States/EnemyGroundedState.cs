@@ -5,115 +5,103 @@ using UnityEngine;
 /// </summary>
 public class EnemyGroundedState : EnemyState
 {
-    private EnemyIntentType preIntentType;
-    private bool isKeepingReaction;
+    private EnemyIntentType previousIntentType;
+    private bool isKeepingCombatAnim;
 
     public EnemyGroundedState(Enemy enemy, EnemyStateMachine stateMachine) : base(enemy, stateMachine) { }
     public override PostureRecoveryMode PostureRecoveryMode => PostureRecoveryMode.Normal;
 
+    //==================== 상태 진입과 행동 선택 =====================
+
+    /// <summary>남은 전투 모션이 없으면 이동 모션으로 복귀</summary>
     public override void Enter()
     {
-        preIntentType = EnemyIntentType.HoldPosition;
+        previousIntentType = EnemyIntentType.HoldPosition;
         enemy.Motor.Stop();
-        isKeepingReaction = enemy.AnimationController.IsPlayingReaction;
-        if (!isKeepingReaction)
+
+        isKeepingCombatAnim = enemy.AnimationController.IsPlayingCombatAnim;
+        if (!isKeepingCombatAnim)
             enemy.AnimationController.PlayAction(AnimHash.Locomotion);
     }
 
+    /// <summary>감지 결과를 AI에 넘기고 선택한 행동을 실행</summary>
     public override void Update()
     {
-        EnemyTargetInfo perception = enemy.Sense.CurrentTargetInfo;
-        EnemyIntent intent = enemy.AIController.SelectIntent(perception, !enemy.AnimationController.IsPlayingReaction);
+        EnemyTargetInfo targetInfo = enemy.Sense.CurrentTargetInfo;
+        EnemyIntent intent = enemy.AIController.SelectIntent(targetInfo, !enemy.AnimationController.IsPlayingCombatAnim);
 
-        if (ExecuteIntent(intent))
-            return;
-
-        if (intent.Type == EnemyIntentType.HoldPosition && perception.HasTarget)
-            enemy.Motor.RotateTowards(perception.TargetPosition - enemy.transform.position);
-        else if (intent.Type == EnemyIntentType.HoldPosition && enemy.Sense.IsSuspicious)
-            enemy.Motor.RotateTowards(enemy.Sense.LastSuspiciousPosition - enemy.transform.position);
-
-        Vector2 currentVelocity = enemy.Motor.GetNormalizedVelocity();
-        enemy.AnimationController.UpdateLocomotion(currentVelocity.x, currentVelocity.y, false);
-    }
-
-    /// <returns>이번 의도가 다른 행동 State로 전환되었다면 true. </returns>
-    private bool ExecuteIntent(in EnemyIntent intent)
-    {
+        EnemyIntentType executedIntentType = intent.Type;
         switch (intent.Type)
         {
             case EnemyIntentType.HoldPosition:
                 // 연속 stop 방지
-                if (preIntentType != EnemyIntentType.HoldPosition)
+                if (previousIntentType != EnemyIntentType.HoldPosition)
                     enemy.Motor.Stop();
-                if (!enemy.AnimationController.IsPlayingReaction)
+                if (!enemy.AnimationController.IsPlayingCombatAnim)
                     ResumeLocomotion();
+                if (targetInfo.HasTarget)
+                    enemy.Motor.RotateToTarget(targetInfo.TargetPosition);
                 break;
 
             case EnemyIntentType.Chase:
-                ResumeLocomotion();
-                if (preIntentType != EnemyIntentType.Chase)
-                    enemy.Motor.Stop();
-                if (!enemy.Motor.Chase(
-                    intent.TargetPosition,
-                    enemy.AIController.ChaseStoppingDistance,
-                    faceTarget: enemy.Sense.CanSeeTarget))
+                PrepareMovement(intent.Type);
+                if (!enemy.Motor.Chase(intent.TargetPosition, enemy.AIController.StopDistance, enemy.Sense.CanSeeTarget))
                 {
-                    enemy.AIController.RecordChaseFailure(intent.TargetPosition);
+                    enemy.AIController.FailChase();
                     enemy.Motor.Stop();
-                    // 길을 못 찾은 것과 대상을 놓친 것은 다릅니다. 귀환은 대상 기억이 끝날 때 처리합니다.
-                    preIntentType = EnemyIntentType.HoldPosition;
-                    return false;
+                    executedIntentType = EnemyIntentType.HoldPosition;
                 }
                 break;
 
             case EnemyIntentType.Space:
             case EnemyIntentType.Strafe:
-                ResumeLocomotion();
-                if (preIntentType != intent.Type)
-                    enemy.Motor.Stop();
-                enemy.Motor.Strafe(
-                    intent.TargetPosition,
-                    enemy.AIController.StrafeDistance,
-                    intent.Type == EnemyIntentType.Strafe);
+                PrepareMovement(intent.Type);
+                enemy.Motor.MoveForSpacing(intent.TargetPosition, enemy.AIController.StrafeDistance, intent.Type == EnemyIntentType.Strafe);
                 break;
 
             case EnemyIntentType.Attack:
-                if (intent.AttackData == null)
-                {
-                    preIntentType = EnemyIntentType.HoldPosition;
-                    return false;
-                }
-
-                stateMachine.RequestAttack(intent.AttackData);
-                stateMachine.TransitionTo(stateMachine.EnemyAttackState);
-                return true;
+                stateMachine.EnemyAttackState.EnterWith(intent.AttackData);
+                return;
 
             case EnemyIntentType.Guard:
-                enemy.Combat.SetDefense(intent.Defense, enemy.AttackObserver.curAttackVersion);
+                enemy.Combat.SetDefense(intent.Defense);
                 stateMachine.TransitionTo(stateMachine.EnemyGuardState);
-                return true;
+                return;
 
             default:
-                return false;
+                executedIntentType = previousIntentType;
+                break;
         }
 
-        preIntentType = intent.Type;
-        return false;
+        previousIntentType = executedIntentType;
+        Vector2 currentVelocity = enemy.Motor.GetNormalizedVelocity();
+        enemy.AnimationController.UpdateLocomotion(currentVelocity.x, currentVelocity.y);
     }
 
+    //============ 이동 준비와 종료 ============
+
+    /// <summary>이동 모션으로 복귀하고 이동 방식이 바뀌면 이전 이동을 정지</summary>
+    private void PrepareMovement(EnemyIntentType nextIntent)
+    {
+        ResumeLocomotion();
+        if (previousIntentType != nextIntent)
+            enemy.Motor.Stop();
+    }
+
+    /// <summary>남겨 둔 전투 모션을 끝내고 이동 모션으로 복귀</summary>
     private void ResumeLocomotion()
     {
-        if (!isKeepingReaction)
+        if (!isKeepingCombatAnim)
             return;
 
-        isKeepingReaction = false;
+        isKeepingCombatAnim = false;
         enemy.AnimationController.PlayAction(AnimHash.Locomotion);
     }
 
+    /// <summary>지상 상태를 벗어날 때 이동과 이동 모션을 정지</summary>
     public override void Exit()
     {
         enemy.Motor.Stop();
-        enemy.AnimationController.ForceStopLocomotion();
+        enemy.AnimationController.StopLocomotion();
     }
 }

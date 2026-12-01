@@ -1,778 +1,302 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.IO;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.RegularExpressions;
-using UnityEditor;
-using UnityEditor.Animations;
-using UnityEditor.SceneManagement;
 using UnityEngine;
-using UnityEngine.Animations;
-using UnityEngine.Playables;
 using UnityEngine.SceneManagement;
-using Object = UnityEngine.Object;
 
-/// <summary>캐릭터의 실제 Override, Avatar, 무기 판정점으로 사전 측정합니다. 원본 에셋은 수정하지 않습니다.</summary>
-[InitializeOnLoad]
-public static class CombatReachBaker
+/// <summary>선택한 공격의 명중 거리, 가드 후속타와 프레임별 전진량을 에셋 변경 없이 측정합니다.</summary>
+public static partial class CombatReachBaker
 {
-    public const string AssetPath = "Assets/_WORK/Data/Combat/Resources/CombatReachDatabase.asset";
-    private const string Root = "Assets/_WORK";
-    private static readonly string[] ActorRoots =
-    {
-        Root + "/Prefabs/Player",
-        Root + "/Prefabs/Presentation/Camera",
-        Root + "/Prefabs/Enemies",
-        Root + "/Prefabs/GameManagement",
-        Root + "/Prefabs/DialogueQuest",
-        Root + "/Prefabs/Presentation/UI",
-        Root + "/Prefabs/World/Map",
-        Root + "/Prefabs/Combat/Weapons",
-        Root + "/Scenes",
-    };
-    private const float SampleStep = 1f / 120f;
     private const float DistanceStep = 0.025f;
-    private const string InputStampVersion = "reach-inputs-1|";
-    private const string PendingKey = "CombatReachBaker.Pending";
-    private static readonly string[] MeasurementScripts =
-    {
-        Root + "/Scripts/Combat/Editor/CombatReachBaker.cs", Root + "/Scripts/Combat/Reach/CombatReachDatabase.cs",
-        Root + "/Scripts/Combat/Attacks/AttackData.cs", Root + "/Scripts/Combat/Attacks/AttackHitWindow.cs",
-        Root + "/Scripts/Combat/Weapons/Weapon.cs", Root + "/Scripts/Enemies/Data/EnemyAttackData.cs",
-        Root + "/Scripts/Enemies/Data/EnemyData.cs", Root + "/Scripts/Enemies/Stats/EnemyStats.cs",
-        Root + "/Scripts/Player/Combat/PlayerAttackData.cs",
-        Root + "/Scripts/Player/Combat/PlayerCombat.cs",
-        Root + "/Scripts/Combat/Animation/AnimationController.cs"
-    };
-    private static bool queued;
-    private static bool baking;
-    private static double nextBakeTime;
 
-    private sealed class Source
+    /// <summary>공격이 닿는 시작 거리를 재서 창에 표시할 결과를 반환. 프레임별 전진량은 advance로 전달</summary>
+    internal static string MeasureAttack(GameObject attacker, GameObject defender, AttackData attack, AnimationClip clip,
+        out CombatReachDatabase.Advance advance, out string firstContactReport, float comboStartDistance = 1.6f, float scanDistance = 3f)
     {
-        public Transform root;
-        public EnemyData data;
-        public Animator animator;
-        public PlayerAttackData first;
-        public PlayerAttackData sprint;
-        public string path;
-        public CombatReachDatabase.Actor profile;
-    }
-    private struct Sweep { public Vector3 from, to; public float radius; }
+        advance = null;
+        firstContactReport = null;
 
-    static CombatReachBaker()
-    {
-        EditorApplication.playModeStateChanged += state =>
+        bool enemyAttacksPlayer = attacker.TryGetComponent(out EnemyStats enemyStats) && attack is EnemyAttackData && defender.TryGetComponent<PlayerCombat>(out _);
+        bool playerAttacksEnemy = attacker.TryGetComponent<PlayerCombat>(out _) && attack is PlayerAttackData && defender.TryGetComponent<EnemyStats>(out _);
+        if (!enemyAttacksPlayer && !playerAttacksEnemy)
+            return "공격자·수비자·공격 데이터 조합 불일치";
+        if (!CombatReachDatabase.Body.TryRead(defender.transform, out CombatReachDatabase.Body body))
+            return "수비자 루트에 몸통 없음";
+
+        Animator animator = attacker.GetComponentInChildren<Animator>(true);
+        if (animator == null)
+            return "공격자 Animator 없음";
+
+        EnemyAttackData enemyAttack = attack as EnemyAttackData;
+        if (enemyAttack != null && enemyAttack.PatternType == EnemyAttackPatternType.Retreat)
+            return "후퇴 동작은 측정 제외";
+
+        EnemyAttackData guardFollowUp = GetGuardFollowUp(enemyAttack);
+        // 실제 후속 동작은 표시하되, 바로 타격할 수 있는 동작만 접촉을 측정합니다.
+        bool measureGuardFollowUp = guardFollowUp != null && guardFollowUp.HasHitWindow && guardFollowUp.PatternType != EnemyAttackPatternType.Retreat;
+        GuardClip firstAttackMotion = measureGuardFollowUp ? new GuardClip(Mathf.Max(enemyAttack.RecoveryStartFrame, enemyAttack.NextComboStartFrame)) : null;
+        PlayerAttackData playerAttack = attack as PlayerAttackData;
+        bool measurePlayerCombo = playerAttack != null && playerAttack.NextComboAttack != null;
+        if (measurePlayerCombo && clip == null)
+            clip = ResolveClip(animator.runtimeAnimatorController, attack.animationStateName);
+
+        // 한 번의 측정 동안 미리보기 씬과 복제 모델 하나를 재사용합니다.
+        using PreviewRig preview = new(attacker.transform, animator);
+        List<GuardFrame> contactFrames = new();
+        List<Sweep> bladeSweeps = SampleAttack(preview, attack, clip, firstAttackMotion, contactFrames);
+        if (!attack.HasHitWindow && bladeSweeps.Count == 0)
+            return "측정할 타격창 없음";
+
+        TargetCapsule targetCapsule = preview.CreateTargetCapsule(body);
+        List<Band> hitRanges = targetCapsule.MeasureHitRanges(bladeSweeps);
+        string hitRangeText = FormatBands(hitRanges);
+        GameObject player = playerAttacksEnemy ? attacker : defender;
+        GameObject enemy = playerAttacksEnemy ? defender : attacker;
+        if (player.TryGetComponent(out CharacterController playerBody) && enemy.TryGetComponent(out UnityEngine.AI.NavMeshAgent enemyAgent))
         {
-            if (state == PlayModeStateChange.ExitingEditMode)
-                Bake(false);
-        };
-        EditorApplication.delayCall += Initialize;
-    }
+            float bodyGap = playerBody.radius + enemyAgent.radius;
+            float scanEnd = Mathf.Max(enemyAttack?.StartMaxDistance ?? attack.MaxDistance, hitRanges.Count > 0 ? hitRanges[^1].max : 0f);
+            string references = "";
+            // 설정값이 0.025m 눈금 사이에 있어도 반올림하지 않고 그대로 검사합니다.
+            if (enemyAttack != null)
+                references = Reference("AI 선호", enemyAttack.PreferredStartDistance) + Reference("AI 상한", enemyAttack.StartMaxDistance);
+            else if (measurePlayerCombo && float.IsFinite(comboStartDistance))
+                references = Reference("콤보 시작", comboStartDistance);
+            firstContactReport = references + MeasureFirstContacts(contactFrames, targetCapsule, bodyGap, scanEnd);
 
-    private static void Initialize()
-    {
-        if (SessionState.GetBool(PendingKey, false) || InputsChanged(LoadDatabase()))
-            Queue();
-    }
+            string Reference(string label, float distance) =>
+                $"{label} {distance:F3}m: {(distance < bodyGap ? "시작 시 몸 겹침" : DescribeFirstContact(contactFrames, targetCapsule, distance, bodyGap))}\n";
+        }
+        else
+            firstContactReport = "첫 접촉을 측정하려면 플레이어의 CharacterController와 적의 NavMeshAgent가 필요합니다.";
+        if (!attack.HasHitWindow)
+            return $"진입 후 첫 공격 사거리: {hitRangeText}";
 
-    public static void Queue()
-    {
-        SessionState.SetBool(PendingKey, true);
-        nextBakeTime = EditorApplication.timeSinceStartup + 1d;
-        if (queued)
-            return;
-        queued = true;
-        EditorApplication.update += Update;
-    }
-
-    private static void Update()
-    {
-        if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode
-            || baking || EditorApplication.timeSinceStartup < nextBakeTime)
-            return;
-        EditorApplication.update -= Update;
-        queued = false;
-        Bake(false);
-    }
-
-    [MenuItem("Tools/Combat/공격 거리 다시 측정")]
-    public static void Rebuild() => Bake(true);
-
-    public static bool Bake(bool force)
-    {
-        if (baking || EditorApplication.isPlaying)
-            return false;
-        baking = true;
-        var scenes = new List<Scene>();
+        string result = $"명중 거리: {hitRangeText}";
         try
         {
-            CombatReachDatabase previous = LoadDatabase();
-            if (!force && !SessionState.GetBool(PendingKey, false) && !InputsChanged(previous))
-                return true;
-            string[] paths = AssetDatabase.FindAssets("t:Prefab", ActorRoots)
-                .Concat(AssetDatabase.FindAssets("t:Scene", ActorRoots))
-                .Select(AssetDatabase.GUIDToAssetPath)
-                .Where(IsActorSource)
-                .OrderBy(path => path, StringComparer.Ordinal).ToArray();
-
-            var sources = new List<Source>();
-            // 프리팹을 먼저 등록하고 같은 설정의 씬 인스턴스는 중복 측정하지 않습니다.
-            foreach (string path in paths.Where(path => path.EndsWith(".prefab", StringComparison.Ordinal)))
-                Collect(AssetDatabase.LoadAssetAtPath<GameObject>(path), path, sources);
-            foreach (string path in paths.Where(path => path.EndsWith(".unity", StringComparison.Ordinal)))
+            result += $"\n\n{MeasureGuardResponse(preview, targetCapsule, attack, guardFollowUp, firstAttackMotion)}";
+            if (measurePlayerCombo)
             {
-                Scene scene = EditorSceneManager.OpenPreviewScene(path);
-                scenes.Add(scene);
-                foreach (GameObject root in scene.GetRootGameObjects())
-                    Collect(root, path, sources);
-            }
-            if (!sources.Any(source => source.first != null))
-                throw new InvalidOperationException("플레이어의 첫 공격과 몸 캡슐을 찾을 수 없습니다.");
-            var result = new List<CombatReachDatabase.Actor>();
-            int measured = 0;
-            foreach (Source source in sources)
-            {
-                var targets = sources.Where(other => (source.data == null) != (other.data == null))
-                    .Select(other => other.profile.body);
-                var distinctTargets = new List<CombatReachDatabase.Body>();
-                foreach (var body in targets)
-                    if (!distinctTargets.Exists(other => other.Matches(body)))
-                        distinctTargets.Add(body);
-                string targetHash = JsonUtility.ToJson(new BodyList { bodies = distinctTargets });
-                source.profile.sourceHash += "|" + Hash128.Compute(targetHash)
-                    + "|" + AssetDatabase.GetAssetDependencyHash(Root + "/Scripts/Combat/Editor/CombatReachBaker.cs")
-                    + "|" + AssetDatabase.GetAssetDependencyHash(Root + "/Scripts/Combat/Reach/CombatReachDatabase.cs");
-                var old = previous != null ? previous.actors.Find(actor => SameActor(actor, source.profile)
-                    && actor.sourceHash == source.profile.sourceHash) : null;
-                if (!force && previous != null && previous.version == CombatReachDatabase.FormatVersion && old != null)
-                {
-                    result.Add(old);
-                    continue;
-                }
-
-                IEnumerable<AttackData> attacks = source.data != null
-                    ? source.data.pattern.Where(attack => attack != null).Cast<AttackData>().Distinct()
-                    : new AttackData[] { source.first };
-                foreach (AttackData attack in attacks)
-                {
-                    AnimationClip clip = ResolveClip(
-                        source.animator.runtimeAnimatorController,
-                        attack.animationStateName);
-                    var sweeps = Sample(source, attack, out string note);
-                    foreach (var target in distinctTargets)
-                        source.profile.attacks.Add(new CombatReachDatabase.Attack
-                        { data = attack, clip = clip, target = target, bands = Measure(sweeps, target), note = note });
-                    measured++;
-                }
-                SampleAdvances(source);
-                result.Add(source.profile);
-            }
-            CombatReachDatabase database = previous != null
-                ? previous
-                : ScriptableObject.CreateInstance<CombatReachDatabase>();
-            database.version = CombatReachDatabase.FormatVersion;
-            database.actors = result;
-            database.sourcePaths = paths.SelectMany(path => AssetDatabase.GetDependencies(path, true))
-                .Where(IsMeasurementInput).Concat(MeasurementScripts).Distinct(StringComparer.Ordinal)
-                .OrderBy(path => path, StringComparer.Ordinal).ToList();
-            database.sourceHashes = database.sourcePaths.Select(InputStamp).ToList();
-            if (previous == null)
-                AssetDatabase.CreateAsset(database, AssetPath);
-            EditorUtility.SetDirty(database);
-            AssetDatabase.SaveAssetIfDirty(database);
-            SessionState.SetBool(PendingKey, false);
-            EditorApplication.update -= Update;
-            queued = false;
-            if (force || measured > 0)
-                Debug.Log(
-                    $"공격 거리 측정 완료: 캐릭터 {result.Count}개, 재측정 패턴 {measured}개. 원본 모션·무기 판정 기준이며 지형/이동 대상의 명중을 보장하지 않습니다.",
-                    database);
-            return true;
-        }
-        catch (Exception error)
-        {
-            // 실패한 갱신 뒤 이전 거리 자료를 최신 값으로 사용하지 않습니다.
-            var stale = AssetDatabase.LoadAssetAtPath<CombatReachDatabase>(AssetPath);
-            if (stale != null)
-            {
-                stale.version = 0;
-                EditorUtility.SetDirty(stale);
-                AssetDatabase.SaveAssetIfDirty(stale);
-            }
-            Debug.LogException(error);
-            return false;
-        }
-        finally
-        {
-            foreach (Scene scene in scenes)
-                if (scene.IsValid())
-                    EditorSceneManager.ClosePreviewScene(scene);
-            baking = false;
-        }
-    }
-
-    [Serializable] private sealed class BodyList { public List<CombatReachDatabase.Body> bodies; }
-
-    private static CombatReachDatabase LoadDatabase() => AssetDatabase.LoadAssetAtPath<CombatReachDatabase>(AssetPath);
-
-    private static bool InputsChanged(CombatReachDatabase database)
-    {
-        if (database == null || database.version != CombatReachDatabase.FormatVersion
-            || database.sourcePaths.Count == 0 || database.sourcePaths.Count != database.sourceHashes.Count)
-            return true;
-        for (int i = 0; i < database.sourcePaths.Count; i++)
-            if (!database.sourceHashes[i].StartsWith(InputStampVersion, StringComparison.Ordinal)
-                || database.sourceHashes[i] != InputStamp(database.sourcePaths[i]))
-                return true;
-        return false;
-    }
-
-    private static string InputStamp(string path)
-    {
-        // 재임포트 알림과 실제 입력 변경을 구분하고, 컴파일 후에도 저장된 입력과 비교합니다.
-        var text = new StringBuilder(InputStampVersion);
-        foreach (string filePath in new[] { path, path + ".meta" })
-            text.Append(FileInputHash(filePath)).Append('|');
-        if (path.EndsWith(".asset", StringComparison.Ordinal))
-        {
-            Object asset = AssetDatabase.LoadMainAssetAtPath(path);
-            if (asset is AttackData || asset is EnemyData)
-                text.Append(SerializedInput(asset));
-        }
-        return InputStampVersion + Hash128.Compute(text.ToString());
-    }
-
-    private static string FileInputHash(string path)
-    {
-        var file = new FileInfo(path);
-        if (!file.Exists)
-            return "missing";
-        string key = "CombatReachBaker.File." + Hash128.Compute(path);
-        string stamp = $"{file.Length}:{file.LastWriteTimeUtc.Ticks}";
-        if (SessionState.GetString(key + ".stamp", "") != stamp)
-        {
-            using var stream = File.OpenRead(path);
-            using var digest = SHA256.Create();
-            SessionState.SetString(key + ".hash", Convert.ToBase64String(digest.ComputeHash(stream)));
-            SessionState.SetString(key + ".stamp", stamp);
-        }
-        return SessionState.GetString(key + ".hash", "");
-    }
-
-    private static string SerializedInput(Object asset)
-    {
-        // 메모리의 객체 번호 대신 영구 GUID/fileID로 비교해 에디터 재시작에도 같은 입력을 유지합니다.
-        var references = new Dictionary<int, string>();
-        using var serialized = new SerializedObject(asset);
-        SerializedProperty field = serialized.GetIterator();
-        while (field.Next(true))
-        {
-            Object reference = field.propertyType == SerializedPropertyType.ObjectReference
-                ? field.objectReferenceValue
-                : null;
-            if (reference != null
-                && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(
-                reference,
-                out string guid,
-                out long fileId))
-                references[reference.GetInstanceID()] = $"\"guid\":\"{guid}\",\"fileID\":{fileId}";
-        }
-        return Regex.Replace(EditorJsonUtility.ToJson(asset), "\"instanceID\"\\s*:\\s*(-?\\d+)", match =>
-            references.TryGetValue(int.Parse(match.Groups[1].Value), out string value) ? value : match.Value);
-    }
-
-    private static bool IsActorSource(string path)
-    {
-        if (!ActorRoots.Any(root => path.StartsWith(root + "/", StringComparison.Ordinal)))
-            return false;
-        return AssetDatabase.GetDependencies(path, true).Any(dependency =>
-            dependency == Root + "/Scripts/Enemies/Stats/EnemyStats.cs"
-            || dependency == Root + "/Scripts/Player/Combat/PlayerCombat.cs");
-    }
-
-    private static bool IsMeasurementInput(string path)
-    {
-        if (path == AssetPath)
-            return false;
-        string extension = Path.GetExtension(path).ToLowerInvariant();
-        if (extension is ".prefab" or ".unity" or ".anim" or ".controller" or ".overridecontroller"
-            or ".fbx" or ".blend" or ".dae" or ".obj")
-            return true;
-        if (extension == ".cs")
-            return MeasurementScripts.Contains(path, StringComparer.Ordinal);
-        if (extension != ".asset")
-            return false;
-        Object asset = AssetDatabase.LoadMainAssetAtPath(path);
-        return asset is AttackData || asset is EnemyData || asset is Avatar;
-    }
-
-    public static void NotifyChangedAssets(IEnumerable<string> paths)
-    {
-        CombatReachDatabase database = LoadDatabase();
-        foreach (string changed in paths)
-        {
-            string path = changed.EndsWith(".meta", StringComparison.Ordinal) ? changed[..^5] : changed;
-            if (path == AssetPath)
-            {
-                if (database == null)
-                {
-                    Queue();
-                    return;
-                }
-                continue;
-            }
-            int index = database != null ? database.sourcePaths.IndexOf(path) : -1;
-            if (index >= 0 && (index >= database.sourceHashes.Count || database.sourceHashes[index] != InputStamp(path)))
-            {
-                Queue();
-                return;
-            }
-            if (index >= 0)
-                continue;
-            // 새 캐릭터가 포함된 프리팹/씬도 측정 대상에 추가합니다.
-            if ((path.EndsWith(".prefab", StringComparison.Ordinal) || path.EndsWith(".unity", StringComparison.Ordinal))
-                && File.Exists(path) && IsActorSource(path))
-            {
-                Queue();
-                return;
+                // 런타임의 전진 제한과 같이 플레이어 컨트롤러와 적 에이전트의 반경을 합칩니다.
+                if (!attacker.TryGetComponent(out CharacterController controller))
+                    throw new InvalidOperationException("플레이어 루트에 CharacterController가 없습니다.");
+                float bodyGap = controller.radius + (defender.TryGetComponent(out UnityEngine.AI.NavMeshAgent agent) ? agent.radius : body.radius);
+                result += "\n\n" + MeasurePlayerGuardChain(preview, targetCapsule, playerAttack, clip, bodyGap, comboStartDistance, scanDistance);
             }
         }
+        catch (InvalidOperationException error) { result += $"\n\n가드 측정: {error.Message}"; }
+
+        result += attack.DeflectResponse == DeflectResponse.Rebound
+            ? "\n패링당하면: Rebound (현재 공격 중단)"
+            : "\n패링당하면: Continue (패링 반동으로는 중단하지 않음)";
+
+        if (attack == enemyStats?.Data?.retreat)
+            return result;
+
+        try { advance = SampleAdvance(preview, attack, clip); }
+        catch (InvalidOperationException error) { result += $"\n전진량: {error.Message}"; }
+        return result;
     }
 
-    private static void Collect(GameObject root, string path, List<Source> sources)
+    //============ 명중 거리 판정 ============
+
+    private struct Sweep
     {
-        if (root == null)
-            return;
-        foreach (EnemyStats stats in root.GetComponentsInChildren<EnemyStats>(true))
-            Add(stats.transform, stats.Data, null, path, sources);
-        foreach (PlayerCombat player in root.GetComponentsInChildren<PlayerCombat>(true))
-            Add(player.transform, null, player.FirstAttackData, path, sources, player.SprintAttackData);
-    }
+        public Vector3 from, to;
+        public float radius;
+        public string pointName;
 
-    private static void Add(Transform root, EnemyData data, PlayerAttackData first, string path, List<Source> sources, PlayerAttackData sprint = null)
-    {
-        Animator animator = root.GetComponentInChildren<Animator>(true);
-        if ((data == null && first == null) || animator == null || animator.runtimeAnimatorController == null
-            || !CombatReachDatabase.Body.TryRead(root, out var body))
-            return;
-        var profile = new CombatReachDatabase.Actor
+        public Sweep(Vector3 from, Vector3 to, float radius)
         {
-            source = path,
-            sourceHash = DependencyHash(path),
-            enemyData = data,
-            openingAttack = first,
-            sprintAttack = sprint,
-            controller = animator.runtimeAnimatorController,
-            avatar = animator.avatar,
-            scale = root.lossyScale,
-            weapons = CombatReachDatabase.WeaponSignature(root),
-            body = body
-        };
-        if (sources.Exists(source => SameActor(source.profile, profile)))
-            return;
-        sources.Add(new Source
-        {
-            root = root,
-            data = data,
-            animator = animator,
-            first = first,
-            sprint = sprint,
-            path = path,
-            profile = profile
-        });
-    }
-
-    private static bool SameActor(CombatReachDatabase.Actor a, CombatReachDatabase.Actor b)
-        => a.enemyData == b.enemyData && a.openingAttack == b.openingAttack && a.sprintAttack == b.sprintAttack
-        && a.controller == b.controller && a.avatar == b.avatar
-        && (a.scale - b.scale).sqrMagnitude < 0.000001f && a.weapons == b.weapons && a.body.Matches(b.body);
-
-    private static string DependencyHash(string path)
-    {
-        // 저장 직후에는 Unity의 import hash 갱신보다 빨리 Play/Build 검사가 실행될 수 있습니다.
-        var text = new StringBuilder(AssetDatabase.GetAssetDependencyHash(path).ToString());
-        foreach (string dependency in AssetDatabase.GetDependencies(path, true).OrderBy(
-            value => value,
-            StringComparer.Ordinal))
-        {
-            var file = new FileInfo(dependency);
-            if (file.Exists)
-                text.Append('|').Append(dependency).Append(':').Append(file.Length).Append(':').Append(file.LastWriteTimeUtc.Ticks);
-            if (dependency.StartsWith(Root + "/Data/Combat/Attacks/", StringComparison.Ordinal)
-                || dependency.StartsWith(Root + "/Data/Combat/ImpactProfiles/", StringComparison.Ordinal)
-                || dependency.StartsWith(Root + "/Data/Enemies/Attacks/", StringComparison.Ordinal)
-                || dependency.StartsWith(Root + "/Data/Player/Attacks/", StringComparison.Ordinal)
-                || dependency.StartsWith(Root + "/Data/Enemies/Profiles/", StringComparison.Ordinal))
-            {
-                Object asset = AssetDatabase.LoadMainAssetAtPath(dependency);
-                if (asset != null)
-                    text.Append(SerializedInput(asset));
-            }
-        }
-        return Hash128.Compute(text.ToString()).ToString();
-    }
-
-    public static AnimationClip ResolveClip(RuntimeAnimatorController runtime, string stateName)
-    {
-        var overrides = new List<AnimatorOverrideController>();
-        while (runtime is AnimatorOverrideController value)
-        {
-            overrides.Add(value);
-            runtime = value.runtimeAnimatorController;
-        }
-        if (runtime is not AnimatorController controller)
-            throw new InvalidOperationException("Animator Controller가 없습니다.");
-        var matches = new List<AnimatorState>();
-        foreach (var layer in controller.layers)
-            FindState(layer.stateMachine, layer.name, stateName, matches);
-        if (matches.Count != 1 || matches[0].motion is not AnimationClip clip)
-            throw new InvalidOperationException($"{controller.name}/{stateName}: 단일 클립 상태를 유일하게 찾을 수 없습니다.");
-        for (int i = overrides.Count - 1; i >= 0; i--)
-        {
-            var pairs = new List<KeyValuePair<AnimationClip, AnimationClip>>();
-            overrides[i].GetOverrides(pairs);
-            var pair = pairs.Find(pair => pair.Key == clip);
-            if (pair.Value != null)
-                clip = pair.Value;
-        }
-        return clip;
-    }
-
-    private static void FindState(AnimatorStateMachine machine, string path, string name, List<AnimatorState> matches)
-    {
-        foreach (var state in machine.states)
-            if (state.state.name == name || path + "." + state.state.name == name)
-                matches.Add(state.state);
-        foreach (var child in machine.stateMachines)
-            FindState(child.stateMachine, path + "." + child.stateMachine.name, name, matches);
-    }
-
-    private static IEnumerable<AttackData> GetAttackMotions(Source source)
-    {
-        IEnumerable<AttackData> entries = source.data != null
-            ? source.data.pattern.Cast<AttackData>().Append(source.data.retreatAttack)
-            : new AttackData[] { source.first, source.sprint };
-        var visited = new HashSet<AttackData>();
-        var pending = new Queue<AttackData>(entries);
-        while (pending.Count > 0)
-        {
-            AttackData attack = pending.Dequeue();
-            if (attack == null || !visited.Add(attack))
-                continue;
-
-            if (attack.HasHitWindow && attack != source.data?.retreatAttack)
-                yield return attack;
-            if (attack is PlayerAttackData playerAttack)
-                pending.Enqueue(playerAttack.NextComboAttack);
-            else if (attack is EnemyAttackData enemyAttack)
-            {
-                pending.Enqueue(enemyAttack.NextComboAttack);
-                pending.Enqueue(enemyAttack.GuardComboAttack);
-                pending.Enqueue(enemyAttack.ParryComboAttack);
-            }
+            this.from = from;
+            this.to = to;
+            this.radius = radius;
+            pointName = null;
         }
     }
 
-    private static void SampleAdvances(Source source)
+    private readonly struct Band
     {
-        Scene scene = EditorSceneManager.NewPreviewScene();
-        try
-        {
-            var map = new Dictionary<Transform, Transform>();
-            Transform rig = CopyHierarchy(source.root, null, map, scene);
-            rig.localScale = source.root.lossyScale;
-            Animator animator = map[source.animator.transform].gameObject.AddComponent<Animator>();
-            animator.avatar = source.animator.avatar;
-            animator.applyRootMotion = true;
-            animator.fireEvents = false;
-            animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-            Vector3 animatorPosition = animator.transform.localPosition;
-            Quaternion animatorRotation = animator.transform.localRotation;
-            foreach (AttackData attack in GetAttackMotions(source))
-            {
-                AnimationClip clip = ResolveClip(source.animator.runtimeAnimatorController, attack.animationStateName);
-                float duration = Mathf.Min(clip.length, attack.totalFrames / AttackData.FrameRate);
-                int steps = Mathf.CeilToInt(duration / SampleStep);
-                if (steps < 1)
-                    throw new InvalidOperationException($"{source.path}/{attack.name}: 공격 전진량을 측정할 클립 길이가 없습니다.");
+        public readonly float min, max;
 
-                var advance = new CombatReachDatabase.Advance
-                {
-                    attack = attack,
-                    lastFrame = duration * AttackData.FrameRate,
-                    forward = new float[steps + 1],
-                    positiveForward = new float[steps + 1]
-                };
-                var graph = PlayableGraph.Create("AttackAdvanceBake");
-                try
-                {
-                    Vector3 position = Vector3.zero;
-                    Quaternion rotation = Quaternion.identity;
-                    RestoreRoot();
-                    graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
-                    var playable = AnimationClipPlayable.Create(graph, clip);
-                    playable.SetApplyFootIK(true);
-                    AnimationPlayableOutput.Create(graph, "Advance", animator).SetSourcePlayable(playable);
-                    graph.Play();
-                    graph.Evaluate(0f);
-                    RestoreRoot();
-                    float step = duration / steps;
-                    for (int i = 1; i <= steps; i++)
-                    {
-                        graph.Evaluate(step);
-                        Vector3 delta = animator.deltaPosition;
-                        Vector3 forward = Vector3.ProjectOnPlane(rotation * Vector3.forward, Vector3.up).normalized;
-                        float distance = Vector3.Dot(delta, forward);
-                        advance.forward[i] = advance.forward[i - 1] + distance;
-                        advance.positiveForward[i] = advance.positiveForward[i - 1] + Mathf.Max(0f, distance);
-                        position += delta;
-                        rotation *= animator.deltaRotation;
-                        RestoreRoot();
-                    }
-
-                    void RestoreRoot()
-                    {
-                        if (animator.transform != rig)
-                            animator.transform.SetLocalPositionAndRotation(animatorPosition, animatorRotation);
-                        rig.SetPositionAndRotation(position, rotation);
-                    }
-                }
-                finally { if (graph.IsValid()) graph.Destroy(); }
-                source.profile.attackAdvances.Add(advance);
-            }
-        }
-        finally { EditorSceneManager.ClosePreviewScene(scene); }
-    }
-
-    private static List<Sweep> Sample(Source source, AttackData entry, out string note)
-    {
-        var sweeps = new List<Sweep>();
-        note = "120Hz 원본 모션 / 보조 전진·가드 여유 제외";
-        if (entry is EnemyAttackData retreat && retreat.PatternRole == EnemyAttackRole.Retreat)
+        public Band(float min, float max)
         {
-            note = "후퇴 후 재진입은 별도 준비 정책 사용";
-            return sweeps;
-        }
-        var map = new Dictionary<Transform, Transform>();
-        Scene samplingScene = EditorSceneManager.NewPreviewScene();
-        Transform rig = CopyHierarchy(source.root, null, map, samplingScene);
-        rig.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
-        rig.localScale = source.root.lossyScale;
-        Animator animator = map[source.animator.transform].gameObject.AddComponent<Animator>();
-        animator.avatar = source.animator.avatar;
-        animator.applyRootMotion = true;
-        animator.fireEvents = false;
-        animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-        Vector3 animatorPosition = animator.transform.localPosition;
-        Quaternion animatorRotation = animator.transform.localRotation;
-        var visited = new HashSet<AttackData>();
-        try
-        {
-            AttackData attack = entry;
-            while (attack != null && visited.Add(attack))
-            {
-                AnimationClip clip = ResolveClip(source.animator.runtimeAnimatorController, attack.animationStateName);
-                if (attack.ActiveStartFrame < 0f || attack.RecoveryStartFrame <= attack.ActiveStartFrame
-                    || attack.RecoveryStartFrame / AttackData.FrameRate > clip.length + SampleStep)
-                    throw new InvalidOperationException($"{entry.name}: 활성 프레임과 원본 클립 길이를 확인하세요.");
-                var enemyAttack = attack as EnemyAttackData;
-                var weapons = source.root.GetComponentsInChildren<Weapon>(true)
-                    .Where(weapon => enemyAttack == null || weapon.HitGroup == enemyAttack.HitGroup);
-                var points = new List<(Transform point, float radius, WeaponSlot slot)>();
-                foreach (Weapon weapon in weapons)
-                    if (weapon.HitPoints != null)
-                        foreach (Transform point in weapon.HitPoints)
-                            if (point != null)
-                                points.Add((map[point], weapon.HitCheckRadius, weapon.Slot));
-                if (attack.HasHitWindow && points.Count == 0)
-                    throw new InvalidOperationException($"{source.path}/{attack.name}: 무기 판정점이 없습니다.");
-                float endFrame = attack.RecoveryStartFrame;
-                if (!attack.HasHitWindow && enemyAttack != null)
-                {
-                    float speed = enemyAttack.AnimationSpeed * enemyAttack.GetPlaybackSpeed(1f);
-                    endFrame = Mathf.Max(
-                        enemyAttack.RecoveryStartFrame,
-                        enemyAttack.NextComboStartFrame > 0f
-                        ? enemyAttack.NextComboStartFrame
-                        : enemyAttack.totalFrames - AttackData.FrameRate * speed * AnimationController.AttackTransitionDuration);
-                    note = "준비→첫 타격 모션 연결 측정 / 전환 블렌딩 오차 여유 적용 필요";
-                }
-                var graph = PlayableGraph.Create("CombatReachBake");
-                try
-                {
-                    graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
-                    var playable = AnimationClipPlayable.Create(graph, clip);
-                    playable.SetApplyFootIK(true);
-                    var output = AnimationPlayableOutput.Create(graph, "Reach", animator);
-                    output.SetSourcePlayable(playable);
-                    graph.Play();
-                    Vector3 position = rig.position;
-                    Quaternion rotation = rig.rotation;
-                    graph.Evaluate(0f);
-                    RestoreRoot();
-                    Vector3[] previous = points.Select(point => point.point.position).ToArray();
-                    int[] previousWindow = Enumerable.Repeat(-1, points.Count).ToArray();
-                    int steps = Mathf.CeilToInt(endFrame / AttackData.FrameRate / SampleStep);
-                    for (int step = 1; step <= steps; step++)
-                    {
-                        float frame = step * SampleStep * AttackData.FrameRate;
-                        graph.Evaluate(SampleStep);
-                        Vector3 delta = animator.deltaPosition;
-                        Vector3 forward = rotation * Vector3.forward;
-                        float advance = Mathf.Max(0f, Vector3.Dot(delta, forward));
-                        if (enemyAttack != null)
-                            delta += forward * (advance * (enemyAttack.AdvanceMotionMultiplier - 1f));
-                        position += delta;
-                        rotation *= animator.deltaRotation;
-                        RestoreRoot();
-                        bool active = attack.HasHitWindow
-                            && frame >= attack.ActiveStartFrame
-                            && frame < attack.RecoveryStartFrame;
-                        for (int i = 0; i < points.Count; i++)
-                        {
-                            Vector3 current = points[i].point.position;
-                            int window = enemyAttack != null
-                                ? enemyAttack.GetHitWindowIndex(frame, points[i].slot)
-                                : (active
-                                ? 0
-                                : -1);
-                            if (window >= 0)
-                                sweeps.Add(new Sweep
-                                {
-                                    from = previousWindow[i] == window
-                                    ? previous[i]
-                                    : current,
-                                    to = current,
-                                    radius = points[i].radius
-                                });
-                            previousWindow[i] = window;
-                            previous[i] = current;
-                        }
-                    }
-                    void RestoreRoot()
-                    {
-                        if (animator.transform != rig)
-                            animator.transform.SetLocalPositionAndRotation(animatorPosition, animatorRotation);
-                        rig.SetPositionAndRotation(position, rotation);
-                    }
-                }
-                finally { if (graph.IsValid()) graph.Destroy(); }
-                if (attack.HasHitWindow)
-                    return sweeps;
-                if (enemyAttack == null || enemyAttack.RequireContactForCombo)
-                    break;
-                attack = enemyAttack.NextComboAttack;
-            }
-            note += " / 첫 타격 없음";
-            return sweeps;
-        }
-        finally
-        {
-            Object.DestroyImmediate(rig.gameObject);
-            EditorSceneManager.ClosePreviewScene(samplingScene);
+            this.min = min;
+            this.max = max;
         }
     }
 
-    private static Transform CopyHierarchy(
-        Transform original,
-        Transform parent,
-        Dictionary<Transform, Transform> map,
-        Scene scene)
+    /// <summary>거리마다 접촉을 검사하고, 연속으로 닿은 값을 한 구간으로 묶음</summary>
+    private static List<Band> ScanContactBands(float maxDistance, Func<float, bool> touchesAt, bool clampToLimit = false)
     {
-        Transform copy = new GameObject(original.name) { hideFlags = HideFlags.HideAndDontSave }.transform;
-        if (parent == null)
-            SceneManager.MoveGameObjectToScene(copy.gameObject, scene);
-        copy.SetParent(parent, false);
-        copy.SetLocalPositionAndRotation(original.localPosition, original.localRotation);
-        copy.localScale = original.localScale;
-        map.Add(original, copy);
-        foreach (Transform child in original)
-            CopyHierarchy(child, copy, map, scene);
-        return copy;
-    }
-
-    private static List<CombatReachDatabase.Band> Measure(List<Sweep> sweeps, CombatReachDatabase.Body body)
-    {
-        var bands = new List<CombatReachDatabase.Band>();
-        if (sweeps.Count == 0)
-            return bands;
-        float max = sweeps.Max(sweep => Mathf.Max(sweep.from.z, sweep.to.z) + sweep.radius + body.radius + Mathf.Abs(body.center.z));
-        float halfAxis = Mathf.Max(0f, body.height * 0.5f - body.radius);
-        bool inBand = false;
-        float start = 0f;
-        int count = Mathf.CeilToInt(max / DistanceStep) + 1;
-        for (int i = 0; i <= count; i++)
+        List<Band> bands = new();
+        bool previousHit = false;
+        int lastStep = Mathf.CeilToInt(maxDistance / DistanceStep);
+        for (int step = 0; step <= lastStep; step++)
         {
-            float distance = i * DistanceStep;
-            Vector3 center = new Vector3(0f, 0f, -body.center.z) + new Vector3(-body.center.x, body.center.y, distance);
-            bool hit = sweeps.Exists(sweep => SegmentDistanceSquared(sweep.from, sweep.to,
-                center - Vector3.up * halfAxis, center + Vector3.up * halfAxis) <= Mathf.Pow(
-                    sweep.radius + body.radius,
-                    2f));
-            if (hit && !inBand)
-            {
-                start = distance;
-                inBand = true;
-            }
-            else if (!hit && inBand)
-            {
-                bands.Add(new CombatReachDatabase.Band(start, distance - DistanceStep));
-                inBand = false;
-            }
+            float distance = step * DistanceStep;
+            // 사거리의 끝은 탐색 경계지만, 넉백의 끝은 실제로 넘기면 안 되는 값
+            if (clampToLimit)
+                distance = Mathf.Min(distance, maxDistance);
+
+            bool hit = touchesAt(distance);
+            if (hit && previousHit)
+                bands[^1] = new Band(bands[^1].min, distance);
+            else if (hit)
+                bands.Add(new Band(distance, distance));
+            previousHit = hit;
         }
         return bands;
     }
 
-    // 선분-선분 최단 거리. 무기 SphereCast와 수직 몸 캡슐을 같은 공간에서 비교합니다.
-    public static float SegmentDistanceSquared(Vector3 p1, Vector3 q1, Vector3 p2, Vector3 q2)
+    private static string FormatBands(List<Band> bands)
     {
-        Vector3 d1 = q1 - p1, d2 = q2 - p2, r = p1 - p2;
-        float a = Vector3.Dot(d1, d1), e = Vector3.Dot(d2, d2), f = Vector3.Dot(d2, r);
-        float s, t;
-        if (a <= 0.0000001f && e <= 0.0000001f)
-            return r.sqrMagnitude;
-        if (a <= 0.0000001f)
+        if (bands.Count == 0)
+            return "없음";
+
+        string[] labels = new string[bands.Count];
+        for (int i = 0; i < bands.Count; i++)
+            labels[i] = $"{bands[i].min:F3}~{bands[i].max:F3}m";
+        return string.Join(", ", labels);
+    }
+
+    // 몸이 겹치지 않는 거리부터 검사합니다. 연속한 표본의 프레임과 판정점이 모두 같을 때만 한 줄로 묶습니다.
+    private static string MeasureFirstContacts(List<GuardFrame> frames, TargetCapsule target, float bodyGap, float scanEnd)
+    {
+        int first = Mathf.CeilToInt(bodyGap / DistanceStep);
+        int last = Mathf.CeilToInt(scanEnd / DistanceStep);
+        if (first > last)
+            return "몸이 겹치지 않는 검사 거리가 없습니다.";
+
+        List<string> rows = new();
+        string previous = null;
+        int bandStart = first;
+        for (int step = first; step <= last; step++)
         {
-            s = 0f;
-            t = Mathf.Clamp01(f / e);
+            string contact = DescribeFirstContact(frames, target, step * DistanceStep, bodyGap);
+            if (step > first && contact != previous)
+            {
+                AddBand(step - 1);
+                bandStart = step;
+            }
+            previous = contact;
         }
-        else
+        AddBand(last);
+        return string.Join("\n", rows);
+
+        void AddBand(int end)
         {
-            float c = Vector3.Dot(d1, r);
-            if (e <= 0.0000001f)
-            {
-                t = 0f;
-                s = Mathf.Clamp01(-c / a);
-            }
-            else
-            {
-                float b = Vector3.Dot(d1, d2), denominator = a * e - b * b;
-                s = denominator != 0f ? Mathf.Clamp01((b * f - c * e) / denominator) : 0f;
-                t = (b * s + f) / e;
-                if (t < 0f)
-                {
-                    t = 0f;
-                    s = Mathf.Clamp01(-c / a);
-                }
-                else if (t > 1f)
-                {
-                    t = 1f;
-                    s = Mathf.Clamp01((b - c) / a);
-                }
-            }
+            string range = bandStart == end ? $"{end * DistanceStep:F3}" : $"{bandStart * DistanceStep:F3}~{end * DistanceStep:F3}";
+            rows.Add($"{range}m: {previous}");
         }
-        return (p1 + d1 * s - p2 - d2 * t).sqrMagnitude;
+    }
+
+    private static string DescribeFirstContact(List<GuardFrame> frames, TargetCapsule target, float startDistance, float bodyGap)
+    {
+        Vector3 defender = Vector3.forward * startDistance;
+        Vector3 attacker = Vector3.zero, sampledRoot = Vector3.zero;
+        List<string> points = new();
+        foreach (GuardFrame frame in frames)
+        {
+            Vector3 offsetBefore = attacker - sampledRoot;
+            attacker += KnockBackPolicy.ClampAdvance(frame.root.position - sampledRoot, defender - attacker, bodyGap);
+            sampledRoot = frame.root.position;
+            Vector3 offsetAfter = attacker - sampledRoot;
+
+            // 샘플 안에서의 선후는 알 수 없으므로 첫 접촉 샘플의 판정점을 모두 표시합니다.
+            foreach (var (path, from, to) in frame.blades)
+            {
+                Sweep shifted = new(path.from + Vector3.Lerp(offsetBefore, offsetAfter, from),
+                    path.to + Vector3.Lerp(offsetBefore, offsetAfter, to), path.radius);
+                if (target.Touches(shifted, defender) && !points.Contains(path.pointName))
+                    points.Add(path.pointName);
+            }
+            if (points.Count > 0)
+                return $"{frame.frame:0.##}f · {string.Join(", ", points)}";
+        }
+        return "미접촉";
+    }
+
+    // 미리보기 씬에 수비자 몸통 캡슐을 두고, 경계 상자를 통과한 칼 경로만 물리 충돌로 검사합니다.
+    private sealed class TargetCapsule
+    {
+        private const float BoundsEpsilon = 0.001f;
+
+        private readonly Vector3 capsuleCenter;
+        private readonly float radius;
+        private readonly float halfHeight;
+        private readonly PhysicsScene physicsScene;
+        private readonly Collider[] hits = new Collider[1];
+
+        public TargetCapsule(Scene scene, GameObject target, CombatReachDatabase.Body body)
+        {
+            physicsScene = scene.GetPhysicsScene();
+            // 수비자는 공격자와 마주 보므로 몸통 중심의 X·Z 오프셋을 뒤집습니다.
+            capsuleCenter = new Vector3(-body.center.x, body.center.y, -body.center.z);
+            radius = body.radius;
+            halfHeight = body.height * 0.5f;
+
+            SceneManager.MoveGameObjectToScene(target, scene);
+            CapsuleCollider capsule = target.AddComponent<CapsuleCollider>();
+            capsule.center = capsuleCenter;
+            capsule.radius = body.radius;
+            capsule.height = body.height;
+        }
+
+        public List<Band> MeasureHitRanges(List<Sweep> sweeps)
+        {
+            List<Sweep> candidates = new(sweeps.Count);
+            float maxDistance = 0f;
+
+            // 정지한 수비자(X = 0, Y = 0)의 폭과 높이에 닿을 수 있는 경로만 추리고 최대 거리를 함께 구합니다.
+            for (int i = 0; i < sweeps.Count; i++)
+            {
+                Sweep sweep = sweeps[i];
+                if (!OverlapsXY(sweep, capsuleCenter))
+                    continue;
+
+                candidates.Add(sweep);
+                maxDistance = Mathf.Max(maxDistance, Mathf.Max(sweep.from.z, sweep.to.z) + sweep.radius + radius + Mathf.Abs(capsuleCenter.z));
+            }
+            if (candidates.Count == 0)
+                return new();
+
+            int lastHitIndex = 0;
+            return ScanContactBands(maxDistance, distance => TouchesAny(candidates, Vector3.forward * distance, ref lastHitIndex));
+        }
+
+        private bool TouchesAny(List<Sweep> candidates, Vector3 defenderPosition, ref int lastHitIndex)
+        {
+            if (Touches(candidates[lastHitIndex], defenderPosition))
+                return true;
+
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                if (i != lastHitIndex && Touches(candidates[i], defenderPosition))
+                {
+                    lastHitIndex = i;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private bool OverlapsXY(in Sweep blade, Vector3 center)
+        {
+            float limitX = radius + blade.radius + BoundsEpsilon;
+            float limitY = halfHeight + blade.radius + BoundsEpsilon;
+            return Mathf.Max(blade.from.x, blade.to.x) >= center.x - limitX && Mathf.Min(blade.from.x, blade.to.x) <= center.x + limitX
+                && Mathf.Max(blade.from.y, blade.to.y) >= center.y - limitY && Mathf.Min(blade.from.y, blade.to.y) <= center.y + limitY;
+        }
+
+        public bool Touches(in Sweep blade, Vector3 defenderPosition)
+        {
+            Vector3 center = capsuleCenter + defenderPosition;
+            float limitZ = radius + blade.radius + BoundsEpsilon;
+            if (Mathf.Max(blade.from.z, blade.to.z) < center.z - limitZ || Mathf.Min(blade.from.z, blade.to.z) > center.z + limitZ || !OverlapsXY(blade, center))
+                return false;
+
+            return physicsScene.OverlapCapsule(blade.from - defenderPosition, blade.to - defenderPosition, blade.radius, hits, Physics.AllLayers, QueryTriggerInteraction.Collide) != 0;
+        }
     }
 }
-
-public sealed class CombatReachImportWatcher : AssetPostprocessor
-{
-    private static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] oldPaths)
-    {
-        CombatReachBaker.NotifyChangedAssets(imported.Concat(deleted).Concat(moved).Concat(oldPaths));
-    }
-}
-

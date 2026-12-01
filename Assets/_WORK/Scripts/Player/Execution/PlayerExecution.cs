@@ -71,7 +71,6 @@ public class PlayerExecution : MonoBehaviour
     public bool IsAligning { get; private set; }
     public float MaxExecutionDistance => Mathf.Max(behindExecutionDistance, frontExecutionDistance);
 
-
     public event Action<DeathblowPlan> OnExecuteStart;
     public event Action OnExecuteEnd;
 
@@ -92,7 +91,7 @@ public class PlayerExecution : MonoBehaviour
 
     private void OnDisable()
     {
-        FinishDeathblow(completed: false);
+        FinishDeathblow(false);
     }
 
     //==================== 인살 검사용 코드들 ============================
@@ -131,9 +130,7 @@ public class PlayerExecution : MonoBehaviour
 
         //위치 정렬 계산
         if (!CalcAlignPose(enemy, direction, out Pose candidatePose, out Quaternion victimRotation))
-        {
             return false;
-        }
 
         if (!HasClearLine(enemy) || !CanAlign(candidatePose.position))
             return false;
@@ -151,7 +148,7 @@ public class PlayerExecution : MonoBehaviour
             && target != null && target.CanBeDeathblowTarget;
     }
 
-    ///<summary> 정렬할 좌표 계산. 계산만 함</summary>
+    /// <summary>정렬할 좌표 계산. 계산만 함</summary>
     private bool CalcAlignPose(Enemy enemy, DeathblowDirection direction, out Pose candidatePose, out Quaternion victimRotation)
     {
         //위치 설정
@@ -176,7 +173,7 @@ public class PlayerExecution : MonoBehaviour
         return true;
     }
 
-    ///<summary>인살할 땅 좌표값 구하기</summary>
+    /// <summary>인살할 땅 좌표값 구하기</summary>
     private bool GetGroundPosition(Vector3 position, Enemy enemy, out Vector3 groundPosition)
     {
         groundPosition = position;
@@ -345,7 +342,7 @@ public class PlayerExecution : MonoBehaviour
             if (!GetGroundPosition(nextPosition, enemy, out Vector3 groundPosition) || !CanAlign(groundPosition))
             {
                 executionRoutine = null;
-                FinishDeathblow(completed: false);
+                FinishDeathblow(false);
                 yield break;
             }
 
@@ -360,7 +357,7 @@ public class PlayerExecution : MonoBehaviour
         if (!GetGroundPosition(endPose.position, enemy, out Vector3 finalPosition) || !CanAlign(finalPosition))
         {
             executionRoutine = null;
-            FinishDeathblow(completed: false);
+            FinishDeathblow(false);
             yield break;
         }
 
@@ -388,7 +385,7 @@ public class PlayerExecution : MonoBehaviour
             yield return null;
 
         executionRoutine = null;
-        FinishDeathblow(completed: true);
+        FinishDeathblow(true);
     }
 
     /// <summary>
@@ -451,30 +448,40 @@ public class PlayerExecution : MonoBehaviour
 
         Enemy completedTarget = enemy;
         enemy = null;
+
         try
         {
-            if (completedTarget != null)
-            {
-                bool succeeded = completed && !completedTarget.Stats.IsDead && !player.Stats.IsDead; 
-                completedTarget.StateMachine.EnemyExecuteState.ExecutionFinished(completed);
-                if (succeeded)
-                {
-                    player.Stats.RestoreHealth(player.Stats.MaxHp * CombatSettings.Current.DeathblowHealthRecoveryRatio);
-                    player.Stats.RestorePosture(player.Stats.MaxPosture * CombatSettings.Current.DeathblowPostureRecoveryRatio);
-                }
-            }
+            CompleteVictimExecution(completedTarget, completed);
         }
         finally
         {
-            try
-            {
-                if (deathblowDirector != null)
-                    deathblowDirector.Stop();
-            }
-            finally
-            {
-                OnExecuteEnd?.Invoke();
-            }
+            StopDirectorAndNotifyEnd();
+        }
+    }
+
+    private void CompleteVictimExecution(Enemy completedTarget, bool completed)
+    {
+        if (completedTarget == null)
+            return;
+
+        bool succeeded = completed && !completedTarget.Stats.IsDead && !player.Stats.IsDead;
+        completedTarget.StateMachine.EnemyExecuteState.ExecutionFinished(completed);
+        if (!succeeded)
+            return;
+
+        player.Stats.RestorePosture(player.Stats.MaxPosture * CombatSettings.Current.DeathblowPostureRecoveryRatio);
+    }
+
+    private void StopDirectorAndNotifyEnd()
+    {
+        try
+        {
+            if (deathblowDirector != null)
+                deathblowDirector.Stop();
+        }
+        finally
+        {
+            OnExecuteEnd?.Invoke();
         }
     }
 }

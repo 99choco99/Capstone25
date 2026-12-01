@@ -15,6 +15,15 @@ public readonly struct KnockbackSpec
         Duration = Mathf.Max(0f, duration);
         MovementCurve = movementCurve;
     }
+
+    // 반동으로 양쪽이 함께 밀리면 원래 비율을 유지하면서 합계만 제한합니다.
+    public KnockbackSpec LimitDistance(float limit, float otherDistance = 0f)
+    {
+        float combined = (Duration > 0f ? Distance : 0f) + otherDistance;
+        return limit > 0f && combined > limit
+            ? new KnockbackSpec(Distance * limit / combined, Duration, MovementCurve)
+            : this;
+    }
 }
 
 /// <summary>
@@ -26,74 +35,35 @@ public static class KnockBackPolicy
     /// 수비자의 최종 넉백량을 반환
     /// </summary>
     public static KnockbackSpec DefenderKnockBack(in DamageResult result)
-    {
-        if (!result.IsAccepted)
-            return default;
-
-        return ResolveKnockback(result, forAttacker: false);
-    }
+        => ResolveKnockback(result, false);
 
     /// <summary>
     /// 공격자가 받을 최종 넉백량을 반환
     /// </summary>
     public static KnockbackSpec AttackerKnockBack(in DamageResult result)
     {
-        if (!result.IsAccepted || !result.IsParryRebound)
+        if (!result.IsParryRebound)
             return default;
 
-        return ResolveKnockback(result, forAttacker: true);
+        return ResolveKnockback(result, true);
     }
 
     private static KnockbackSpec ResolveKnockback(in DamageResult result, bool forAttacker)
     {
         CombatSettings.KnockbackSettings settings = CombatSettings.Current.Knockback;
         KnockBackLevel level = result.Request.KnockBackLevel;
-        KnockbackSpec spec = forAttacker
-            ? settings.Parried.GetSpec(level)
-            : GetDefenderSpec(result, settings);
-
-        AttackImpactProfile profile = result.Request.ImpactProfile;
-        float profileLimit = profile != null ? profile.ContactSeparationDistanceLimit : -1f;
-        if (result.DefenseType == DefenseType.Parry
-            && profile != null
-            && profile.ParryContactSeparationDistanceLimit >= 0f)
-            profileLimit = profile.ParryContactSeparationDistanceLimit;
-        float distanceLimit = profileLimit >= 0f
-            ? profileLimit
-            : level == KnockBackLevel.Heavy
-            ? settings.HeavyContactSeparationDistanceLimit
-            : settings.ContactSeparationDistanceLimit;
-        if (distanceLimit <= 0f || !IsValidContactDistance(result.ContactDistance))
-            return spec;
         // 상한을 계산할 때 먼저 구한 쪽의 넉백 값은 다시 조회하지 않습니다.
-        KnockbackSpec defenderSpec = forAttacker ? GetDefenderSpec(result, settings) : spec;
-        float separationDistance = defenderSpec.Duration > 0f ? defenderSpec.Distance : 0f;
-        if (result.IsParryRebound)
-        {
-            KnockbackSpec attackerSpec = forAttacker ? spec : settings.Parried.GetSpec(level);
-            if (attackerSpec.Duration > 0f)
-                separationDistance += attackerSpec.Distance;
-        }
-        if (separationDistance <= distanceLimit)
-            return spec;
-
-        return new KnockbackSpec(spec.Distance * distanceLimit / separationDistance, spec.Duration, spec.MovementCurve);
-    }
-
-    private static KnockbackSpec GetDefenderSpec(in DamageResult result, CombatSettings.KnockbackSettings settings)
-    {
-        if (result.Request.KnockBackLevel == KnockBackLevel.None)
-            return default;
-
-        AttackImpactProfile profile = result.Request.ImpactProfile;
-        return profile != null && profile.OverrideKnockback && profile.Knockback != null ? profile.Knockback.GetSpec(result.DefenseType)
-            : settings.GetDefenderSpec(result.DefenseType, result.Request.KnockBackLevel);
+        KnockbackSpec defender = settings.GetDefenderSpec(result.DefenseType, level, result.Request.ImpactProfile, out float limit);
+        KnockbackSpec attacker = result.IsParryRebound ? settings.Parried.GetSpec(level) : default;
+        KnockbackSpec spec = forAttacker ? attacker : defender;
+        KnockbackSpec other = forAttacker ? defender : attacker;
+        return IsValidContactDistance(result.ContactDistance)
+            ? spec.LimitDistance(limit, other.Duration > 0f ? other.Distance : 0f) : spec;
     }
 
     public static bool CanApplyAttackPressure(in DamageResult result)
     {
-        return result.IsAccepted && result.Request.KnockBackLevel != KnockBackLevel.None
-            && (result.DefenseType != DefenseType.Parry || result.Request.DeflectResponse == DeflectResponse.Continue);
+        return result.Request.KnockBackLevel != KnockBackLevel.None && !result.IsParryRebound;
     }
 
     public static float GetAttackContactGap(in DamageResult result, float bodyWidth, float defenderRadius)
@@ -105,14 +75,6 @@ public static class KnockBackPolicy
             ? weapon.GetForwardReach(result.HitDirection) + defenderRadius
             : 0f;
         return Mathf.Max(bodyWidth, Mathf.Max(contactGap, weaponGap));
-    }
-
-    public static float GetAttackPressureGap(in DamageResult result, float bodyWidth, float defenderRadius)
-    {
-        KnockbackSpec spec = DefenderKnockBack(result);
-        float contactGap = IsValidContactDistance(result.ContactDistance)
-            ? result.ContactDistance : bodyWidth;
-        return Mathf.Max(GetAttackContactGap(result, bodyWidth, defenderRadius), contactGap + spec.Distance);
     }
 
     private static bool IsValidContactDistance(float contactDistance)
@@ -139,15 +101,15 @@ public static class KnockBackPolicy
         return true;
     }
 
-    public static Vector3 ClampAdvance(
-        Vector3 deltaPosition,
-        Vector3 direction,
-        float currentDistance,
-        float minimumDistance)
+    /// <summary>상대가 실제로 밀린 위치를 기준으로, 몸이 겹치는 전진량만 잘라낸다. 옆이나 위로 가는 이동은 남긴다.</summary>
+    public static Vector3 ClampAdvance(Vector3 deltaPosition, Vector3 targetOffset, float minimumDistance)
     {
-        if (minimumDistance <= 0f)
+        targetOffset.y = 0f;
+        float currentDistance = targetOffset.magnitude;
+        if (currentDistance < 0.0001f || minimumDistance <= 0f)
             return deltaPosition;
 
+        Vector3 direction = targetOffset / currentDistance;
         float forwardDistance = Vector3.Dot(deltaPosition, direction);
         float allowedForwardDistance = Mathf.Max(0f, currentDistance - minimumDistance);
         float excessForwardDistance = Mathf.Max(0f, forwardDistance - allowedForwardDistance);
@@ -168,15 +130,14 @@ public sealed class KnockbackMotion
     private float previousProgress;
     private AnimationCurve movementCurve;
     private Transform followingSource;
-    private float followGap;
+    private float contactGap;
+    private int animationHash;
 
     public bool IsActive { get; private set; }
+    internal bool HasTrackedAnimation => animationHash != 0;
 
-    public bool IsFollowingAttack(Transform source) => source != null
-        && IsActive
-        && ReferenceEquals(
-        followingSource,
-        source);
+    public bool IsFollowingAttack(Transform source) =>
+        source != null && IsActive && ReferenceEquals(followingSource, source);
 
     /// <summary>
     /// 방향으로 spec만큼 이동 준비
@@ -198,19 +159,28 @@ public sealed class KnockbackMotion
         previousProgress = 0f;
         movementCurve = spec.MovementCurve ?? CombatSettings.Current.Knockback.MovementCurve;
         followingSource = null;
-        followGap = 0f;
         IsActive = true;
     }
 
-    public void FollowAttack(Transform source, float gap, Vector3 position)
+    internal void TrackAnimation(int hash) => animationHash = hash;
+
+    internal void CheckAnimation(int currentHash)
     {
-        if (!IsActive || source == null || float.IsInfinity(gap) || float.IsNaN(gap))
+        if (!HasTrackedAnimation || animationHash == currentHash)
+            return;
+
+        StopFollowingAttack();
+        animationHash = 0;
+    }
+
+    public void FollowAttack(Transform source, Vector3 position)
+    {
+        if (!IsActive || source == null)
             return;
 
         followingSource = source;
-        followGap = Mathf.Max(0f, gap);
-        if (previousProgress == 0f)
-            totalDistance = Mathf.Max(totalDistance, followGap - Vector3.Dot(position - source.position, direction));
+        // 이미 적용된 넉백은 빼고, 실제로 접촉한 두 캐릭터의 간격만 기억합니다.
+        contactGap = Vector3.Dot(position - source.position, direction) - totalDistance * previousProgress;
     }
 
     public Vector3 GetAttackPressureAdvance(Transform source, Vector3 requestedDelta, Vector3 position)
@@ -221,7 +191,7 @@ public sealed class KnockbackMotion
         requestedDelta.y = 0f;
         float forwardDistance = Mathf.Max(0f, Vector3.Dot(requestedDelta, direction));
         float currentGap = Vector3.Dot(position - source.position, direction);
-        float currentGoalGap = followGap - totalDistance * (1f - previousProgress);
+        float currentGoalGap = contactGap + totalDistance * previousProgress;
         return direction * Mathf.Clamp(currentGoalGap + forwardDistance - currentGap, 0f, forwardDistance);
     }
 
@@ -245,7 +215,6 @@ public sealed class KnockbackMotion
     public void StopFollowingAttack()
     {
         followingSource = null;
-        followGap = 0f;
         IsActive = elapsed < duration;
     }
 
@@ -286,7 +255,7 @@ public sealed class KnockbackMotion
         elapsed = 0f;
         previousProgress = 0f;
         followingSource = null;
-        followGap = 0f;
+        animationHash = 0;
         IsActive = false;
     }
 }

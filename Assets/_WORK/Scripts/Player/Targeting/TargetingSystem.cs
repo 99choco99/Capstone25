@@ -35,7 +35,7 @@ public class TargetingSystem : MonoBehaviour
     private readonly Collider[] overlapBuffer = new Collider[20];
     private readonly HashSet<Enemy> checkedDeathblowTargets = new();
 
-    private UnityEngine.Camera mainCamera;
+    private Camera mainCamera;
     private Transform cameraTransform;
     private PlayerExecution playerExecution;
     private float lastChangeTime;
@@ -315,7 +315,7 @@ public class TargetingSystem : MonoBehaviour
         if (mainCamera != null)
             return true;
 
-        mainCamera = UnityEngine.Camera.main;
+        mainCamera = Camera.main;
         if (mainCamera == null)
             return false;
 

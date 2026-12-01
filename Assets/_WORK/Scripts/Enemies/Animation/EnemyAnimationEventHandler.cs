@@ -1,7 +1,7 @@
 using UnityEngine;
 
 /// <summary>
-/// Root Motion을 EnemyMotor 에 전달
+/// Root Motion을 EnemyMotor에 전달
 /// </summary>
 [RequireComponent(typeof(Animator))]
 [DefaultExecutionOrder(-300)]
@@ -27,11 +27,7 @@ public class EnemyAnimationEventHandler : MonoBehaviour
         if (currentState == null || !currentState.UseRootMotion)
             return;
 
-        Transform attackTarget = currentState is EnemyAttackState
-            && Player.Instance != null
-            ? Player.Instance.transform
-            : null;
-        enemy.Motor.ApplyRootMotion(anim.deltaPosition, anim.deltaRotation, attackTarget);
+        enemy.Motor.ApplyRootMotion(anim.deltaPosition, anim.deltaRotation);
         evaluatedAttack = currentState as EnemyAttackState;
     }
 

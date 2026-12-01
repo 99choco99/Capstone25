@@ -12,6 +12,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7b155d8a064244b6aef8c8880bd10264, type: 3}
   m_Name: CombatSettings
   m_EditorClassIdentifier: 
+  EnemyGuardReactionDuration: 0.2
+  EnemyParryReactionDuration: 0.13333334
+  EnemyDefenseDecisionInterval: 0.1
+  EnemyDistanceTolerance: 0.2
+  EnemySpacingTolerance: 0.45
+  EnemyArrivalTolerance: 0.1
   HitObstacleLayers:
     serializedVersion: 2
     m_Bits: 1
@@ -248,30 +254,21 @@ MonoBehaviour:
   AttackReachMaxExtraDistance: 1.1
   AttackReachMaxForwardMultiplier: 2
   AttackReachContactMemoryDuration: 1
-  GuardRecoveryDuration: 0.24
   PlayerGuardRecoveryDuration: 0.5
   PlayerParryRecoveryDuration: 0.2
   PlayerParriedRecoveryDuration: 0.4
   CounterDefenseMargin: 0.05
-  HeavyGuardReactionDuration: 0.4
+  HeavyGuardAnimHoldTime: 0.4
   ParriedRecoveryDuration: 0.2
   EnemyReboundExitProgress: 0.6
-  DeflectPostureRatio: 1
-  ParryPostureRatio: 0.25
-  GuardPostureRatio: 0.5
-  PlayerGuardPostureRatio: 1
   PlayerInputBufferTime: 0.25
   ParryWindow: 0.2
-  SecondParryWindow: 0.1
-  ThirdParryWindow: 0.06666667
-  AdditionalParryWindow: 0.3
   GuardRepeatInputStartTime: 0.2
   GuardRepeatEffectDuration: 0.6
   GuardReinputMediumDelay: 0.4
   GuardReinputHeavyDelay: 0.8
   ParryReinputHeavyDelay: 0.3
   GuardInputLockTime: 0.12
-  GuardMinimumDuration: 0.3
   PlayerDodgeInvincibleDuration: 0.2
   PlayerDodgeDuration: 0.74
   PlayerPostureBreakDuration: 1
@@ -281,7 +278,6 @@ MonoBehaviour:
   PlayerKnockdownEarlyRecoveryMultiplier: 1.25
   EnemyGuardDuration: 0.3
   EnemyGuardHoldPadding: 0.1
-  EnemyParryReactionDuration: 0.16
   EnemyGuardPressureMemoryDuration: 1
   EnemyPostureBreakRecoveryDelay: 2
   EnemyGroggyEnterDuration: 0.9
@@ -312,7 +308,6 @@ MonoBehaviour:
   DeathblowHitStopDuration: 0.06
   DeathblowShakeStrength: 0.25
   DeathblowPostureRecoveryRatio: 0.34
-  DeathblowHealthRecoveryRatio: 0.35
   PostureBreakHitStopDuration: 0.12
   PostureBreakShakeStrength: 0.36
   Light:

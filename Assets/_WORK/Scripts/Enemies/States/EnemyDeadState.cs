@@ -23,7 +23,6 @@ public class EnemyDeadState : EnemyState
             animator.enabled = false;
         }
 
-        enemy.Motor.Stop();
         enemy.Motor.DisableAgent();
         enemy.Combat.CancelAttack();
         enemy.Combat.ClearDefense();

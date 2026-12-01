@@ -35,7 +35,7 @@ public class EnemyUI : MonoBehaviour
         UpdatePosture(enemyStats.CurrentPosture, enemyStats.MaxPosture);
         canvas = GetComponent<Canvas>();
 
-        UnityEngine.Camera mainCamera = UnityEngine.Camera.main;
+        Camera mainCamera = Camera.main;
         mainCameraTransform = mainCamera != null ? mainCamera.transform : null;
 
         for (int i = 0; i < enemyStats.MaxLife; i++)

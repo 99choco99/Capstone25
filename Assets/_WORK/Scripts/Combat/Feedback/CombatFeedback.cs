@@ -79,20 +79,6 @@ public class CombatFeedback : MonoBehaviour
             impulseSource.GenerateImpulseAtPositionWithVelocity(effectPoint, Vector3.down * strength);
     }
 
-    /// <summary>착지는 피해 판정과 분리합니다. 빗나가도 지면 연출은 재생하며 히트스톱은 접촉에만 적용합니다.</summary>
-    public void PlayLandingImpact(EnemyAttackData attack, bool hasAcceptedContact)
-    {
-        Vector3 point = transform.position + transform.forward * 0.55f + Vector3.up * 0.05f;
-        if (!string.IsNullOrEmpty(attack.LandingSoundKey))
-            PlaySound(attack.LandingSoundKey, point);
-        if (!string.IsNullOrEmpty(attack.LandingEffectKey))
-            PlayEffect(attack.LandingEffectKey, point, Quaternion.FromToRotation(Vector3.forward, Vector3.up));
-
-        // 접촉에서 이미 큰 충격을 재생했다면 착지 흔들림을 겹치지 않습니다.
-        if (!hasAcceptedContact && attack.LandingShakeStrength > 0f)
-            impulseSource.GenerateImpulseAtPositionWithVelocity(point, Vector3.down * attack.LandingShakeStrength);
-    }
-
     private Vector3 GetDefenseEffectPoint(in DamageResult result)
     {
         Weapon source = result.Request.SourceWeapon;
@@ -106,50 +92,15 @@ public class CombatFeedback : MonoBehaviour
             if (weapon == null)
                 continue;
 
-            Vector3 defenderPoint = GetDefenseBladePoint(weapon, result.HitPoint);
-            Vector3 attackerPoint = GetDefenseBladePoint(source, defenderPoint);
-            defenderPoint = GetDefenseBladePoint(weapon, attackerPoint);
+            Vector3 defenderPoint = weapon.GetClosestBladePoint(result.HitPoint, anchorDefenseEffectToWeapon);
+            Vector3 attackerPoint = source.GetClosestBladePoint(defenderPoint, anchorDefenseEffectToWeapon);
+            defenderPoint = weapon.GetClosestBladePoint(attackerPoint, anchorDefenseEffectToWeapon);
             float distance = (defenderPoint - attackerPoint).sqrMagnitude;
             if (distance >= closestDistance)
                 continue;
 
             // 무기 사이가 벌어져 있어도 방어 불꽃은 선택된 칼날 위에 표시합니다.
             closestPoint = anchorDefenseEffectToWeapon ? defenderPoint : (defenderPoint + attackerPoint) * 0.5f;
-            closestDistance = distance;
-        }
-
-        return closestPoint;
-    }
-
-    private Vector3 GetDefenseBladePoint(Weapon weapon, Vector3 point)
-    {
-        Vector3 closestPoint = weapon.GetClosestBladePoint(point);
-        if (!anchorDefenseEffectToWeapon)
-            return closestPoint;
-
-        var points = weapon.HitPoints;
-        if (points == null || points.Count < 2)
-            return closestPoint;
-
-        float closestDistance = (point - closestPoint).sqrMagnitude;
-        for (int i = 1; i < points.Count; i++)
-        {
-            if (points[i - 1] == null || points[i] == null)
-                continue;
-
-            Vector3 start = points[i - 1].position;
-            Vector3 segment = points[i].position - start;
-            float lengthSquared = segment.sqrMagnitude;
-            if (lengthSquared <= 0.000001f)
-                continue;
-
-            float t = Mathf.Clamp01(Vector3.Dot(point - start, segment) / lengthSquared);
-            Vector3 candidate = start + segment * t;
-            float distance = (point - candidate).sqrMagnitude;
-            if (distance >= closestDistance)
-                continue;
-
-            closestPoint = candidate;
             closestDistance = distance;
         }
 
