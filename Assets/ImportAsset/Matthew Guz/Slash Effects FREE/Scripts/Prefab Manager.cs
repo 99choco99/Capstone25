@@ -11,7 +11,7 @@ namespace MatthewAssets
         public Collider floorCollider; // The floor to detect clicks
         public Transform cameraPivot; // Pivot for the camera
         public float cameraRotationSpeed = 10f; // Rotation speed
-        public float destroyDelay = 2f; // Time to destroy prefabs
+        public float destroyDelay = 2f; // stopTime to destroy prefabs
         public Text infoText;
         private int currentIndex = 0; // Index of the current prefab
 

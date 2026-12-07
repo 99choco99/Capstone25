@@ -1,0 +1,102 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1e0378645b1e7f443910ef26c2d70739, type: 3}
+  m_Name: CounterCrossCut
+  m_EditorClassIdentifier:
+  damage: 96
+  postureDamage: 27
+  ReflectedPostureDamage: 30
+  impactLevel: 2
+  type: 0
+  parryResponse: 0
+  NextComboAttack: {fileID: 0}
+  NextComboStartFrame: 0
+  WindUpResistanceStartFrame: 0
+  animationClip: {fileID: 2746797882735882954, guid: 4cad974890c041d8be26551344041c13, type: 3}
+  animationStateName: CounterAttack
+  animationSpeed: 1
+  totalFrames: 74
+  activeStartFrame: 17
+  recoveryStartFrame: 32
+  playSpeed:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0.000000000
+      value: 1.15
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 0.189189189
+      value: 1.15
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 0.229729730
+      value: 1.5
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 0.432432432
+      value: 1.5
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 0.486486486
+      value: 1.1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 1.000000000
+      value: 1.1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  maxDistance: 2.7
+  attackWeight: 65
+  allowedSituations: 4
+  RequireContactForCombo: 0
+  minStartDistance: 2.45
+  weaponGroup: 0
+  startRangeMargin: 0
+  patternType: 7
+  hitWindows:
+  - weapon: 2
+    startFrame: 17
+    endFrame: 32
+    damageMultiplier: 1

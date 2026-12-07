@@ -1,0 +1,104 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1e0378645b1e7f443910ef26c2d70739, type: 3}
+  m_Name: PerilousDrive
+  m_EditorClassIdentifier:
+  damage: 216
+  postureDamage: 63
+  impactLevel: 3
+  type: 1
+  parryResponse: 1
+  NextComboAttack: {fileID: 0}
+  NextComboStartFrame: 0
+  WindUpResistanceStartFrame: 0
+  animationClip: {fileID: 7400000, guid: e2104075e10ad4c4da09ab2af2e41b36, type: 2}
+  animationStateName: PerilousAttack
+  animationSpeed: 1
+  totalFrames: 59
+  activeStartFrame: 22
+  recoveryStartFrame: 34
+  playSpeed:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0.000000000
+      value: 0.560190303
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 0.440677966
+      value: 0.560190303
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 0.508474576
+      value: 1.350000000
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 0.762711864
+      value: 1.350000000
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 0.830508475
+      value: 0.950000000
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 1.000000000
+      value: 0.950000000
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  maxDistance: 3.75
+  attackWeight: 30
+  allowedSituations: 7
+  RequireContactForCombo: 0
+  minStartDistance: 3.45
+  startRangeMargin: 0
+  patternType: 4
+  hitWindows:
+  - weapon: 1
+    startFrame: 22
+    endFrame: 34
+    damageMultiplier: 0.5
+  - weapon: 2
+    startFrame: 22
+    endFrame: 34
+    damageMultiplier: 0.5

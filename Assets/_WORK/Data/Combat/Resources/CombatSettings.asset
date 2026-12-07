@@ -1,0 +1,138 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7b155d8a064244b6aef8c8880bd10264, type: 3}
+  m_Name: CombatSettings
+  m_EditorClassIdentifier: 
+  EnemyParryReactionDuration: 0.13333334
+  EnemyDefenseDecisionInterval: 0.1
+  EnemyBackstepCooldown: 8
+  EnemyDistanceMargin: 0.2
+  HitObstacleLayers:
+    serializedVersion: 2
+    m_Bits: 1
+  Knockback:
+    Light:
+      HitDuration: 0.3
+      GuardDuration: 0.26
+    Medium:
+      HitDuration: 0.34
+      GuardDuration: 0.32
+    HeavyHit:
+      distance: 0.4
+      duration: 0.3
+    HeavyGuard:
+      distance: 5
+      duration: 0.5
+    ReboundDuration: 0.4
+    MovementCurve:
+      serializedVersion: 2
+      m_Curve:
+      - serializedVersion: 3
+        time: 0
+        value: 0
+        inSlope: 0
+        outSlope: 3
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0.33333334
+        outWeight: 0.33333334
+      - serializedVersion: 3
+        time: 1
+        value: 1
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0.33333334
+        outWeight: 0.33333334
+      m_PreInfinity: 2
+      m_PostInfinity: 2
+      m_RotationOrder: 4
+  PlayerGuardRecoveryDuration: 0.5
+  PlayerParryRecoveryDuration: 0.2
+  PlayerParriedRecoveryDuration: 0.4
+  CounterDefenseMargin: 0.1
+  EnemyReboundExitProgress: 0.6
+  PlayerInputBufferTime: 0.25
+  ParryWindow: 0.2
+  GuardRepeatInputStartTime: 0.2
+  GuardRepeatEffectDuration: 0.6
+  GuardReinputMediumDelay: 0.4
+  GuardReinputHeavyDelay: 0.8
+  GuardInputLockTime: 0.12
+  PlayerDodgeInvincibleDuration: 0.2
+  PlayerDodgeDuration: 0.74
+  PlayerPostureBreakDuration: 1
+  PlayerKnockdownDodgeDelay: 0.6
+  PlayerKnockdownRecoveryDelay: 1
+  PlayerKnockdownRecoveryDuration: 0.65
+  PlayerKnockdownEarlyRecoveryMultiplier: 1.25
+  EnemyGuardChainMemoryDuration: 1
+  EnemyPostureBreakRecoveryDelay: 2
+  EnemyGroggyEnterDuration: 0.9
+  EnemyGroggyRecoverDuration: 0.32
+  PlayerPostureRecovery:
+    Delay: 1
+    RateRatio: 0.25
+    GuardMultiplier: 2
+    HighHealthThreshold: 0.75
+    MediumHealthThreshold: 0.5
+    LowHealthThreshold: 0.25
+    HighHealthMultiplier: 0.75
+    MediumHealthMultiplier: 0.5
+    LowHealthMultiplier: 0.25
+  EnemyPostureRecovery:
+    Delay: 0
+    RateRatio: 0.09090909
+    GuardMultiplier: 1
+    HighHealthThreshold: 0.8
+    MediumHealthThreshold: 0.6
+    LowHealthThreshold: 0.4
+    HighHealthMultiplier: 0.5
+    MediumHealthMultiplier: 0.167
+    LowHealthMultiplier: 0.0833
+  HitStopTimeScale: 0.05
+  DeathblowHitStopDuration: 0.06
+  DeathblowShakeStrength: 0.25
+  DeathblowPostureRecoveryRatio: 0.34
+  PostureBreakHitStopDuration: 0.12
+  PostureBreakShakeStrength: 0.36
+  light:
+    HitRecoveryDuration: 0.4
+    HitGuardRecoveryDuration: 0.2
+    ContactHitStop: 0.03
+    ParryHitStop: 0.065
+    SpecialHitStop: 0.04
+    HitShake: 0.1
+    GuardShake: 0.08
+    ParryShake: 0.22
+    SpecialHitShake: 0.22
+  medium:
+    HitRecoveryDuration: 0.5
+    HitGuardRecoveryDuration: 0.4
+    ContactHitStop: 0.033
+    ParryHitStop: 0.075
+    SpecialHitStop: 0.046
+    HitShake: 0.12
+    GuardShake: 0.096
+    ParryShake: 0.26
+    SpecialHitShake: 0.264
+  heavy:
+    HitRecoveryDuration: 0.6
+    HitGuardRecoveryDuration: 0.4
+    ContactHitStop: 0.065
+    ParryHitStop: 0.09
+    SpecialHitStop: 0.065
+    HitShake: 0.26
+    GuardShake: 0.25
+    ParryShake: 0.4
+    SpecialHitShake: 0.34

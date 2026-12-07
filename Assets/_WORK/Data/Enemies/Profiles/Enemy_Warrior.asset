@@ -1,0 +1,51 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e6064334515f8e24a962028d055fa65d, type: 3}
+  m_Name: Enemy_Warrior
+  m_EditorClassIdentifier: Assembly-CSharp::EnemyData
+  id: 100
+  hp: 1680
+  posture: 630
+  deathblowGraceTime: 2
+  exp: 5
+  combatRange: 3
+  CloseCombatDistance: 3.15
+  pattern:
+  - {fileID: 11400000, guid: d6e4afb3beb547028f8a81df7f128ed2, type: 2}
+  - {fileID: 11400000, guid: 4d842ff71d6c4d9d8ac08db2547fae86, type: 2}
+  - {fileID: 11400000, guid: cddf5cfb5dd80e550a4bc7c37aa3d9f4, type: 2}
+  - {fileID: 11400000, guid: 262561287a0c4146bc10b02ace904475, type: 2}
+  - {fileID: 11400000, guid: 3c013d8c81f7468eaf0ef4f52923a36e, type: 2}
+  - {fileID: 11400000, guid: 4501fd3236c14ce08237f5f97e5d90bc, type: 2}
+  - {fileID: 11400000, guid: e1017ae25f4200a2d9501813076a0f65, type: 2}
+  - {fileID: 11400000, guid: 59deff0e23886a5769cb6648401eb7ab, type: 2}
+  - {fileID: 11400000, guid: bd6e7429bbd727e81728d31f86871938, type: 2}
+  - {fileID: 11400000, guid: fdd2db3f8292728bdf39e126a3a6ad17, type: 2}
+  parryChance: 0.3
+  guardChance: 0.55
+  defenseReactionTime: 0.04
+  guardFrame: 4
+  ParryIncrement: 0.15
+  guardLeadTime: 0.11
+  guardHoldDuration: 0.12
+  combatRotationSpeed: 15
+  chaseAngularSpeed: 400
+  chaseSpeed: 2.5
+  strafeSpeed: 1.6
+  strafeChaseMargin: 2.5
+  strafeSampleDistance: 1.5
+  threatAngle: 180
+  guardAngle: 90
+  Timeout: 2.5
+  chaseRetryDelay: 2.5
+  locomotionWalkSpeed: 2.54
+  locomotionRunSpeed: 3.75
