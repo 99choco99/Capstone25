@@ -35,9 +35,7 @@ public class PlayerProfileUI : UIBase
         UpdateUI(stats);
     }
 
-    /// <summary>
-    /// 스탯 up
-    /// </summary>
+    /// <summary>스탯 up</summary>
     private void UpgradeStat(PlayerStatType statType)
     {
         if (stats.UpgradeStat(statType))
@@ -52,9 +50,7 @@ public class PlayerProfileUI : UIBase
         }
     }
 
-    /// <summary>
-    /// ui갱신
-    /// </summary>
+    /// <summary>ui갱신</summary>
     public void UpdateUI(PlayerStats playerStats)
     {
         abilityText.text = $"Point : {playerStats.AbilityPoint}";

@@ -108,9 +108,7 @@ public class DeathblowCamera : MonoBehaviour
     }
 
 
-    /// <summary>
-    /// 인살 카메라 전환 시 블렌드 시간을 0 으로 바꿈
-    /// </summary>
+    /// <summary>인살 카메라 전환 시 블렌드 시간을 0 으로 바꿈</summary>
     private void HandleCameraBlend(CinemachineCore.BlendEventParams data)
     {
         if (ReferenceEquals(data.Origin, cameraBrain) && ReferenceEquals(data.Blend.CamB, cinemachineCam)
@@ -250,9 +248,7 @@ public class DeathblowCamera : MonoBehaviour
         ResetDeathblowCamera();
     }
 
-    /// <summary>
-    /// 설정 정리
-    /// </summary>
+    /// <summary>설정 정리</summary>
     private void ResetDeathblowCamera()
     {
         isCameraActive = false;

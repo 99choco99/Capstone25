@@ -18,9 +18,7 @@ public class DialogueChoiceUI : MonoBehaviour
         gameObject.SetActive(true);
     }
 
-    /// <summary>
-    /// 이전 선택 처리를 해제하고 숨기기
-    /// </summary>
+    /// <summary>이전 선택 처리를 해제하고 숨기기</summary>
     public void Hide()
     {
         button.onClick.RemoveAllListeners();

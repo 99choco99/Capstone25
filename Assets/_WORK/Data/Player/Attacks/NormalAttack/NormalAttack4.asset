@@ -12,22 +12,20 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 26ac3f40908c25543b4f9433cd95f468, type: 3}
   m_Name: NormalAttack4
   m_EditorClassIdentifier: 
+  preferredStartDistance: 3.8875
   damage: 80
   postureDamage: 30
-  OverrideDefensePostureDamage: 1
-  GuardPostureDamage: 30
-  ParryPostureDamage: 15
-  DeflectedPostureDamage: 0
+  ReflectedPostureDamage: 0
   impactLevel: 1
-  impactProfile: {fileID: 11400000, guid: 09c089626bd74e14a70093c3caf72009, type: 2}
   type: 0
-  deflectResponse: 0
+  parryResponse: 0
+  maxDistance: 4.55
   NextComboAttack: {fileID: 11400000, guid: 6c3faaeb24314824fafebe2e2bc800d0, type: 2}
   animationStateName: Attack3
   animationSpeed: 1
   totalFrames: 44
   commitFrame: 7
+  enemyReactionRange: 3.06454825
   activeStartFrame: 11
   recoveryStartFrame: 18
   comboStartFrame: 27
-  hasHitWindow: 1

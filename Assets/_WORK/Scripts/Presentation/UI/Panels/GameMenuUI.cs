@@ -1,5 +1,8 @@
 using System;
 using UnityEngine;
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
 
 public class GameMenuUI : UIBase
 {
@@ -19,17 +22,13 @@ public class GameMenuUI : UIBase
             manager.PanelsChanged -= RefreshButton;
     }
 
-    /// <summary>
-    /// 버튼 상태 refresh
-    /// </summary>
+    /// <summary>버튼 상태 refresh</summary>
     private void RefreshButton()
     {
         menuGroup.interactable = IsOpen && !isLeaving && !manager.IsUIOpen(UIPanelType.Setting) && !manager.IsUIOpen(UIPanelType.Profile);
     }
 
-    /// <summary>
-    /// 세팅 열기
-    /// </summary>
+    /// <summary>세팅 열기</summary>
     public void OnSettingsButtonClick()
     {
         if (isLeaving)
@@ -37,9 +36,7 @@ public class GameMenuUI : UIBase
         manager.OpenUI(UIPanelType.Setting);
     }
 
-    /// <summary>
-    /// 타이틀로 돌아가기
-    /// </summary>
+    /// <summary>타이틀로 돌아가기</summary>
     public async void OnReturnToTitleButtonClick()
     {
         if (isLeaving)
@@ -61,16 +58,14 @@ public class GameMenuUI : UIBase
         }
     }
 
-    /// <summary>
-    /// 게임종료
-    /// </summary>
+    /// <summary>게임종료</summary>
     public void OnQuitButtonClick()
     {
         if (isLeaving)
             return;
         Application.Quit();
 #if UNITY_EDITOR
-        UnityEditor.EditorApplication.isPlaying = false;
+        EditorApplication.isPlaying = false;
 #endif
     }
 }

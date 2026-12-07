@@ -75,7 +75,7 @@ public class NPC : MonoBehaviour, IInteractable
 
     //============ 플레이어 바라보기 ============
 
-    //NPC가 player를 바라봄
+    /// <summary>NPC가 player를 바라봄</summary>
     IEnumerator LookAtPlayer(Transform target)
     {
         Vector3 dir = target.position - transform.position;     // NPC가 바라볼 방향

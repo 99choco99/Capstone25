@@ -1,6 +1,7 @@
 ﻿using UnityEngine;
 using System;
 using System.Collections.Generic;
+using UnityEngine.SceneManagement;
 
 public enum UIPanelType
 {
@@ -71,9 +72,7 @@ public class UIPanelManager : MonoBehaviour
 
     //============ 플레이어 연결과 해제 ============
 
-    /// <summary>
-    /// player정보 와 각 UI들을 연결
-    /// </summary>
+    /// <summary>player정보 와 각 UI들을 연결</summary>
     private void BindPlayer(Player player)
     {
         UnsubscribeInputEvents();
@@ -93,9 +92,7 @@ public class UIPanelManager : MonoBehaviour
         UpdateCursorState();
     }
 
-    /// <summary>
-    /// 구독해제 및 cursor 상태 변경
-    /// </summary>
+    /// <summary>구독해제 및 cursor 상태 변경</summary>
     public void ClearPlayerUI()
     {
         CloseAllPanels();
@@ -119,9 +116,7 @@ public class UIPanelManager : MonoBehaviour
 
     //============ 패널 열기와 닫기 ============
 
-    /// <summary>
-    /// UI를 열고 닫을 때 사용하는 통로
-    /// </summary>
+    /// <summary>UI를 열고 닫을 때 사용하는 통로</summary>
     public void ToggleUI(UIPanelType type)
     {
         if (IsUIOpen(type))
@@ -153,9 +148,7 @@ public class UIPanelManager : MonoBehaviour
         UpdateCursorState();
     }
 
-    /// <summary>
-    /// 모든 패널 닫기 
-    /// </summary>
+    /// <summary>모든 패널 닫기 </summary>
     private void CloseAllPanels()
     {
         foreach (var type in currentOpenUI)
@@ -166,9 +159,7 @@ public class UIPanelManager : MonoBehaviour
         currentOpenUI.Clear();
     }
 
-    /// <summary>
-    /// 해당 tpye의 UI가  열려있는지
-    /// </summary>
+    /// <summary>해당 tpye의 UI가  열려있는지</summary>
     public bool IsUIOpen(UIPanelType type)
     {
         return currentOpenUI.Contains(type);
@@ -182,7 +173,7 @@ public class UIPanelManager : MonoBehaviour
 
     private void OnEscapeInput()
     {
-        string sceneName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+        string sceneName = SceneManager.GetActiveScene().name;
         if (sceneName == SceneName.Login || sceneName == SceneName.Loading
             || GameManager.Instance != null && GameManager.Instance.IsChangingScene)
             return;
@@ -199,9 +190,7 @@ public class UIPanelManager : MonoBehaviour
 
     //============ 커서와 입력 모드 변환 ============
 
-    /// <summary>
-    /// 커서 상태 변환
-    /// </summary>
+    /// <summary>커서 상태 변환</summary>
     private void UpdateCursorState()
     {
         if (currentInput != null)

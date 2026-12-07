@@ -39,9 +39,7 @@ public class DialogueUI : UIBase
         ClearChoices();
     }
 
-    /// <summary>
-    /// 플레이어 정보 바인드
-    /// </summary>
+    /// <summary>플레이어 정보 바인드</summary>
     public override void BindPlayer(Player player)
     {
         if (inputHandler != null)
@@ -72,9 +70,7 @@ public class DialogueUI : UIBase
 
     //====================== 대화창 열고 닫기 =============================
 
-    /// <summary>
-    /// 대화 열기
-    /// </summary>
+    /// <summary>대화 열기</summary>
     private void OpenDialogue()
     {
         speaker.text = string.Empty;
@@ -91,9 +87,7 @@ public class DialogueUI : UIBase
         UIPanelManager.Instance.OpenUI(UIPanelType.Dialogue);
     }
 
-    /// <summary>
-    /// 대화 닫기
-    /// </summary>
+    /// <summary>대화 닫기</summary>
     private void CloseDialogue(DialogueEndReason reason)
     {
         ClearChoices();
@@ -114,9 +108,7 @@ public class DialogueUI : UIBase
 
 
 
-    /// <summary>
-    /// 대화 보여주기
-    /// </summary>
+    /// <summary>대화 보여주기</summary>
     private void DisplayLine(DialogueLineNodeData data)
     {
         ClearChoices();
@@ -129,9 +121,7 @@ public class DialogueUI : UIBase
         nextButton.interactable = dialogueManager.CanContinue;
     }
 
-    /// <summary>
-    /// 다음 대화로 넘기기
-    /// </summary>
+    /// <summary>다음 대화로 넘기기</summary>
     private void NextDialogue()
     {
         if (!IsOpen || !nextButton.interactable)
@@ -143,9 +133,7 @@ public class DialogueUI : UIBase
 
     //============================= 선택지 관련 ===========================
 
-    /// <summary>
-    /// 선택지 보여주기
-    /// </summary>
+    /// <summary>선택지 보여주기</summary>
     private void DisplayChoices(IReadOnlyList<DialogueChoiceData> choices)
     {
         ClearChoices();
@@ -171,9 +159,7 @@ public class DialogueUI : UIBase
         choicePanel.gameObject.SetActive(true);
     }
 
-    /// <summary>
-    /// 선택지 다 안보이게
-    /// </summary>
+    /// <summary>선택지 다 안보이게</summary>
     private void ClearChoices()
     {
         foreach (DialogueChoiceUI ui in choicePool)

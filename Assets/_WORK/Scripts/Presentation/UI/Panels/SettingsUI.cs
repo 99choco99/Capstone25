@@ -49,9 +49,7 @@ public class SettingsUI : UIBase
             RefreshResolutionControls();
     }
 
-    /// <summary>
-    /// 해상도 표시와 버튼 상태 갱신
-    /// </summary>
+    /// <summary>해상도 표시와 버튼 상태 갱신</summary>
     private void RefreshResolutionControls()
     {
         SettingManager manager = SettingManager.Instance;

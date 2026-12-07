@@ -57,9 +57,7 @@ public class PlayerHUD : MonoBehaviour
         UpdateExp(playerStats.Exp, playerStats.Level);
     }
 
-    /// <summary>
-    /// 스탯 갱신
-    /// </summary>
+    /// <summary>스탯 갱신</summary>
     private void UpdateStats(PlayerStats stats)
     {
         UpdateHp(stats.CurrentHp, stats.MaxHp);
