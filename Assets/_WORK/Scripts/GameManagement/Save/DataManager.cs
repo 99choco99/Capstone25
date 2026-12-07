@@ -54,15 +54,11 @@ public class DataManager
         if (!IsValidPlayerData(initialData))
             throw new InvalidOperationException("초기 플레이어 설정이 올바르지 않습니다. 기존 저장 기록은 유지합니다.");
 
-        PlayerPrefs.DeleteKey(SaveKey);
-        PlayerPrefs.Save();
         PlayerData = initialData;
     }
 
 
-    /// <summary>
-    /// 데이터가 유효한지 검사
-    /// </summary>
+    /// <summary>데이터가 유효한지 검사</summary>
     private static bool IsValidPlayerData(PlayerData data)
     {
         return data != null && data.level >= 1 && data.exp >= 0 && data.abilityPoint >= 0

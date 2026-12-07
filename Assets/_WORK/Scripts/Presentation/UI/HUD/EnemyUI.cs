@@ -35,7 +35,7 @@ public class EnemyUI : MonoBehaviour
         UpdatePosture(enemyStats.CurrentPosture, enemyStats.MaxPosture);
         canvas = GetComponent<Canvas>();
 
-        UnityEngine.Camera mainCamera = UnityEngine.Camera.main;
+        Camera mainCamera = Camera.main;
         mainCameraTransform = mainCamera != null ? mainCamera.transform : null;
 
         for (int i = 0; i < enemyStats.MaxLife; i++)
@@ -64,29 +64,23 @@ public class EnemyUI : MonoBehaviour
         if (mainCameraTransform != null)
             transform.forward = mainCameraTransform.forward;
 
-        specialAttackMarker.SetActive(enemy.Combat.IsSpecialAttack);
+        specialAttackMarker.SetActive(enemy.Combat.ShowWarning);
     }
 
-    /// <summary>
-    /// 체간 갱신
-    /// </summary>
+    /// <summary>체간 갱신</summary>
     private void UpdatePosture(float currentPosture, float maxPosture)
     {
         postureGauge.maxValue = Mathf.Max(1f, maxPosture);
         postureGauge.value = currentPosture;
     }
 
-    /// <summary>
-    /// 체력 갱신
-    /// </summary>
+    /// <summary>체력 갱신</summary>
     private void UpdateHealth(float currentHealth, float maxHealth)
     {
         healthGauge.value = maxHealth > 0f ? currentHealth / maxHealth : 0f;
     }
     
-    /// <summary>
-    /// 목숨 수 갱신
-    /// </summary>
+    /// <summary>목숨 수 갱신</summary>
     private void UpdateLife(int currentLife, int maxLife)
     {
         for (int i = 0; i < lifeIcons.Count; i++)

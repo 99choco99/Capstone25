@@ -29,7 +29,7 @@ public class BossDeathblow : MonoBehaviour
     private Phase phase;
     private Playable timelineRoot;
     private double playbackSpeed;
-    private UnityEngine.Camera focusCamera;
+    private Camera focusCamera;
     private VolumeProfile focusProfile;
     private DepthOfField depthOfField;
     private Vignette vignette;
@@ -46,7 +46,7 @@ public class BossDeathblow : MonoBehaviour
             return;
         }
 
-        if (!IsAwaitingInput || inputBuffer.ReadBufferedCommand() != ActionCommand.Attack)
+        if (!IsAwaitingInput || inputBuffer.Read() != ActionCommand.Attack)
             return;
 
         inputBuffer.Clear();
@@ -60,13 +60,13 @@ public class BossDeathblow : MonoBehaviour
             return;
 
         if (focusCamera == null)
-            focusCamera = UnityEngine.Camera.main;
+            focusCamera = Camera.main;
         if (focusCamera == null)
             return;
 
         Transform point = Target.LockOnPoint != null ? Target.LockOnPoint : Target.transform;
         Vector3 focus = focusCamera.WorldToViewportPoint(point.position);
-        depthOfField.focusDistance.value = Mathf.Max(0.1f, focus.z);
+        depthOfField.focusDistance.value = focus.z;
         if (vignette != null)
             vignette.center.value = new Vector2(Mathf.Clamp01(focus.x), Mathf.Clamp01(focus.y));
         finalCutFocus.weight = 1f;

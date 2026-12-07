@@ -1,6 +1,4 @@
-/// <summary>
-/// 적의 현재 행동 State와 상태 전이 관리
-/// </summary>
+/// <summary>적의 현재 행동 State와 상태 전이 관리</summary>
 public class EnemyStateMachine
 {
     public EnemyState CurrentState { get; private set; }
@@ -13,11 +11,6 @@ public class EnemyStateMachine
     public EnemyGroggyState EnemyGroggyState { get; }
     public EnemyExecuteState EnemyExecuteState { get; }
     public EnemyDeadState EnemyDeadState { get; }
-
-    /// <summary>
-    /// 현재 요청받은 공격정보
-    /// </summary>
-    private EnemyAttackData requestedAttack;
 
     public EnemyStateMachine(Enemy enemy)
     {
@@ -34,18 +27,6 @@ public class EnemyStateMachine
     public void Tick()
     {
         CurrentState?.Update();
-    }
-
-    public void RequestAttack(EnemyAttackData attack)
-    {
-        requestedAttack = attack;
-    }
-
-    public EnemyAttackData GetRequestedAttack()
-    {
-        EnemyAttackData result = requestedAttack;
-        requestedAttack = null;
-        return result;
     }
 
     public void TransitionTo(EnemyState nextState)

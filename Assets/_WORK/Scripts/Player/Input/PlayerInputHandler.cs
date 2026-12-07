@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -9,7 +9,9 @@ public class PlayerInputHandler : MonoBehaviour
     public const string UIActionMapName = "UI";
 
     private PlayerInput playerInput;
-    public PlayerInputBuffer Buffer { get; } = new PlayerInputBuffer();
+    private float? pendingGuard;
+
+    public PlayerInputBuffer Buffer { get; } = new();
 
     [Header("플레이어 인풋값")]
     public Vector3 MoveInput { get; private set; }
@@ -17,52 +19,40 @@ public class PlayerInputHandler : MonoBehaviour
     public Vector2 LookInput { get; private set; }
     public bool SprintInput { get; private set; }
     public bool GuardInput { get; private set; }
-    public float LastGuardPressedGameTime { get; private set; } = float.NegativeInfinity;
-    public uint InputResetVersion { get; private set; }
-    public uint GuardPressVersion { get; private set; }
+    public bool HasUnconsumedGuardPress => pendingGuard.HasValue;
 
     public event Action OnInteractionPressed;
     public event Action<bool> OnCursorStateChanged;
     public event Action OnTargetPressed;
+    internal event Action OnInputReset;
 
-    //UI EnterAction
     public event Action OnUIInteractionPressed;
     public event Action OnEscapePressed;
     public event Action OnProfilePressed;
     public event Action OnSettingPressed;
 
-    //============ 초기화 ============
-
-    private void Awake()
-    {
-        playerInput = GetComponent<PlayerInput>();
-    }
+    private void Awake() => playerInput = GetComponent<PlayerInput>();
 
     //============ 입력 모드 전환과 초기화 ============
 
     public void SwitchToGameplayMode()
     {
-        if (!playerInput.isActiveAndEnabled)
-            return;
-        SwitchActionMap(GameplayActionMapName, showCursor: false);
+        if (playerInput.isActiveAndEnabled)
+            SwitchActionMap(GameplayActionMapName, false);
     }
 
-    public void SwitchToUIMode()
-    {
-        SwitchActionMap(UIActionMapName, showCursor: true);
-    }
+    public void SwitchToUIMode() => SwitchActionMap(UIActionMapName, true);
 
     public void SetInputEnabled(bool isEnabled)
     {
         if (isEnabled)
         {
             playerInput.ActivateInput();
+            return;
         }
-        else
-        {
-            playerInput.DeactivateInput();
-            ClearAllInputs();
-        }
+
+        playerInput.DeactivateInput();
+        ClearAllInputs();
     }
 
     private void SwitchActionMap(string actionMapName, bool showCursor)
@@ -72,32 +62,39 @@ public class PlayerInputHandler : MonoBehaviour
         ClearAllInputs();
     }
 
-    /// <summary>
-    ///  입력값 초기화 로직
-    /// </summary>
     private void ClearAllInputs()
     {
         MoveInput = Vector3.zero;
         LookInput = Vector2.zero;
         SprintInput = false;
         GuardInput = false;
-        LastGuardPressedGameTime = float.NegativeInfinity;
+        EraseGuardPress();
         Buffer.Clear();
-
-        InputResetVersion = unchecked(InputResetVersion + 1u);
+        OnInputReset?.Invoke();
     }
 
-    //============ 이동과 시점 입력 ============
+    //============ 가드 입력 소비 헬퍼 ============
 
-    public void OnMove(InputAction.CallbackContext context)
+    /// <summary>예약된 가드 버림</summary>
+    public void EraseGuardPress() => pendingGuard = null;
+
+
+    /// <summary>예약된 가드 유효기간 확인</summary>
+    public bool CheckPendingGuardTime(float maxAge, out float elapsedTime)
     {
-        MoveInput = context.ReadValue<Vector3>();
+        elapsedTime = float.PositiveInfinity;
+        if (pendingGuard is not float pressedAt)
+            return false;
+
+        EraseGuardPress();
+        elapsedTime = Time.time - pressedAt;
+        return elapsedTime >= 0f && elapsedTime <= maxAge;
     }
 
-    public void OnLook(InputAction.CallbackContext context)
-    {
-        LookInput = context.ReadValue<Vector2>();
-    }
+    //============ 이동·전투·UI 입력 ============
+
+    public void OnMove(InputAction.CallbackContext context) => MoveInput = context.ReadValue<Vector3>();
+    public void OnLook(InputAction.CallbackContext context) => LookInput = context.ReadValue<Vector2>();
 
     public void OnSprint(InputAction.CallbackContext context)
     {
@@ -107,12 +104,10 @@ public class PlayerInputHandler : MonoBehaviour
             SprintInput = false;
     }
 
-    //============ 전투 입력 ============
-
     public void OnAttack(InputAction.CallbackContext context)
     {
         if (context.started)
-            Buffer.SetBufferedCommand(ActionCommand.Attack);
+            Buffer.Set(ActionCommand.Attack);
     }
 
     public void OnGuard(InputAction.CallbackContext context)
@@ -120,9 +115,8 @@ public class PlayerInputHandler : MonoBehaviour
         if (context.started)
         {
             GuardInput = true;
-            LastGuardPressedGameTime = Time.time;
-            GuardPressVersion++;
-            Buffer.SetBufferedCommand(ActionCommand.Guard);
+            pendingGuard = Time.time;
+            Buffer.Set(ActionCommand.Guard);
         }
         else if (context.canceled)
         {
@@ -133,37 +127,31 @@ public class PlayerInputHandler : MonoBehaviour
     public void OnDodge(InputAction.CallbackContext context)
     {
         if (context.performed)
-            Buffer.SetBufferedCommand(ActionCommand.Dodge);
+            Buffer.Set(ActionCommand.Dodge);
     }
 
     public void OnJump(InputAction.CallbackContext context)
     {
         if (context.started)
-            Buffer.SetBufferedCommand(ActionCommand.Jump);
+            Buffer.Set(ActionCommand.Jump);
     }
-
-    //============ 상호작용과 락온 입력 ============
 
     public void OnInteraction(InputAction.CallbackContext context)
     {
-        if (context.started)
-        {
-            if (context.action.actionMap.name == UIActionMapName)
-                OnUIInteractionPressed?.Invoke();
-            else
-                OnInteractionPressed?.Invoke();
-        }
+        if (!context.started)
+            return;
+
+        if (context.action.actionMap.name == UIActionMapName)
+            OnUIInteractionPressed?.Invoke();
+        else
+            OnInteractionPressed?.Invoke();
     }
 
     public void OnChangeTarget(InputAction.CallbackContext context)
     {
         if (context.started)
-        {
             OnTargetPressed?.Invoke();
-        }
     }
-
-    //============ UI 입력 ============
 
     public void OnEscape(InputAction.CallbackContext context)
     {

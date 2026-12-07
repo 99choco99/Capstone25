@@ -1,93 +1,52 @@
-ï»¿using UnityEngine;
+using UnityEngine;
 
 public class PlayerHitState : PlayerState
 {
     private float hitRecoveryDuration;
-    private float guardRecoveryDuration;
+    private float guardDelay;
+    private float hitTimer;
 
-    public PlayerHitState(Player player, PlayerStateMachine stateMachine) : base(player, stateMachine)
-    {
-    }
+    public PlayerHitState(Player player, PlayerStateMachine stateMachine) : base(player, stateMachine) { }
 
     public override PostureRecoveryMode PostureRecoveryMode => PostureRecoveryMode.HitReaction;
 
-    private DamageResult currentHitData;
-
-    private float stateTimer = 0f;
-
-    public void SetHitData(DamageResult data)
+    /// <summary>»õ Å¸°İÀÇ °æÁ÷°ú ÇÇ°İ ¸ğ¼ÇÀ» ½ÃÀÛÇÕ´Ï´Ù. ÀÌ¹Ì ÇÇ°İ ÁßÀÌ¸é »óÅÂ¸¦ ³ª°¡Áö ¾Ê°í ´Ù½Ã ½ÃÀÛÇÕ´Ï´Ù.</summary>
+    internal void EnterOrRestart(in DamageResult result)
     {
-        currentHitData = data;
-        stateTimer = 0f;
-    }
+        if (stateMachine.CurrentState != this)
+            stateMachine.TransitionTo(this);
 
-    public void RestartHit(DamageResult data)
-    {
-        SetHitData(data);
-        BeginHitReaction();
-    }
+        hitTimer = 0f;
+        CombatSettings.ImpactReaction reaction = CombatSettings.Current.GetImpactReaction(result.Request.ImpactLevel);
 
-    public override void Enter()
-    {
-        BeginHitReaction();
+        hitRecoveryDuration = reaction.HitRecoveryDuration;
+        guardDelay = Mathf.Clamp(reaction.HitGuardRecoveryDuration, 0f, hitRecoveryDuration);
+
+        StopActionMotion(false);
+        player.AnimatorController.PlayActionInSeconds(AnimationController.GetHitAnimation(player.transform.forward, result.HitDirection, true), track: true);
     }
 
     public override void Update()
     {
-        stateTimer += Time.deltaTime;
+        hitTimer += Time.deltaTime;
 
-        if (stateTimer > hitRecoveryDuration)
+        if (hitTimer > hitRecoveryDuration)
         {
-            stateMachine.TransitionTo(player.InputHandler.GuardInput
-                ? stateMachine.PlayerGuardState
-                : stateMachine.PlayerGroundedState);
+            stateMachine.TransitionTo(player.InputHandler.GuardInput ? stateMachine.PlayerGuardState : stateMachine.PlayerGroundedState);
             return;
         }
 
-        if (stateTimer < guardRecoveryDuration)
+        if (hitTimer < guardDelay)
             return;
 
-        ActionCommand command = player.InputBuffer.ReadBufferedCommand();
+        //¹öÆÛ¿¡ ÀÖ´Â °¡µå ¼Ò¸ğ
+        ActionCommand command = player.InputBuffer.Read();
         if (!player.InputHandler.GuardInput && command != ActionCommand.Guard)
             return;
         if (command == ActionCommand.Guard)
             player.InputBuffer.Clear();
 
-        float remainingRecovery = hitRecoveryDuration - stateTimer;
-        stateMachine.TransitionTo(stateMachine.PlayerGuardState);
-        stateMachine.PlayerGuardState.SetHitRecovery(remainingRecovery);
-    }
-
-    public override void Exit()
-    {
-        currentHitData = default;
-        stateTimer = 0f;
-    }
-
-    private void BeginHitReaction()
-    {
-        // ë„‰ë°± ì´ë™ê³¼ ì¡°ì‘ ë¶ˆê°€ ì‹œê°„ì€ ë³„ê°œì…ë‹ˆë‹¤. ê°•í•œ ê³µê²©ì¼ìˆ˜ë¡ ëŠ¦ê²Œ íšŒë³µí•©ë‹ˆë‹¤.
-        CombatSettings.Reaction reaction = CombatSettings.Current.GetReaction(currentHitData.Request);
-        hitRecoveryDuration = reaction.HitRecoveryDuration;
-        guardRecoveryDuration = Mathf.Clamp(reaction.HitGuardRecoveryDuration, 0f, hitRecoveryDuration);
-        player.Motor.SetMovement(Vector3.zero);
-        player.Combat.EndAttack();
-
-        int targetAnim = DecideHitReaction(currentHitData);
-        if (targetAnim != 0)
-        {
-            player.AnimatorController.PlayReaction(targetAnim);
-        }
-    }
-
-    /// <summary>
-    /// í”¼ê²© ì‹œ ì• ë‹ˆë©”ì´ì…˜ ê²°ì •
-    /// </summary>
-    private int DecideHitReaction(in DamageResult result)
-    {
-        int reactionHash = AnimationController.GetHitReactionHash(player.transform.forward, result);
-        if (reactionHash != AnimHash.BackHit)
-            return reactionHash;
-        return Random.Range(0, 2) == 0 ? AnimHash.BackHit1 : AnimHash.BackHit2;
+        float remainingRecovery = hitRecoveryDuration - hitTimer;
+        stateMachine.PlayerGuardState.EnterFromHit(remainingRecovery);
     }
 }

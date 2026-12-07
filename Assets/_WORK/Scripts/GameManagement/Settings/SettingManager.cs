@@ -50,9 +50,7 @@ public class SettingManager : MonoBehaviour
         LoadResolution();
     }
 
-    /// <summary>
-    /// BGM 볼륨 설정
-    /// </summary>
+    /// <summary>BGM 볼륨 설정</summary>
     public void SetBGMVolume(float volume)
     {
         BGMVolume = volume;
@@ -60,9 +58,7 @@ public class SettingManager : MonoBehaviour
         PlayerPrefs.SetFloat(BGM_KEY, volume);
     }
 
-    /// <summary>
-    /// 효과음 설정
-    /// </summary>
+    /// <summary>효과음 설정</summary>
     public void SetSFXVolume(float volume)
     {
         SFXVolume = volume;
@@ -70,18 +66,14 @@ public class SettingManager : MonoBehaviour
         PlayerPrefs.SetFloat(SFX_KEY, volume);
     }
 
-    /// <summary>
-    /// 마우스 감도 설정
-    /// </summary>
+    /// <summary>마우스 감도 설정</summary>
     public void SetMouseSensitivity(float sensitivity)
     {
         MouseSensitivity = sensitivity;
         PlayerPrefs.SetFloat(SENS_KEY, sensitivity);
     }
 
-    /// <summary>
-    /// 가능한 해상도 등록
-    /// </summary>
+    /// <summary>가능한 해상도 등록</summary>
     public void RefreshResolutions()
     {
         availableResolutions.Clear();
@@ -101,18 +93,14 @@ public class SettingManager : MonoBehaviour
         ResolutionIndex = availableResolutions.IndexOf(currentSize);
     }
 
-    /// <summary>
-    /// 가능한 해상도 옵션 추가
-    /// </summary>
+    /// <summary>가능한 해상도 옵션 추가</summary>
     private void AddResolutionOption(Vector2Int size)
     {
         if (size.x > 0 && size.y > 0 && !availableResolutions.Contains(size))
             availableResolutions.Add(size);
     }
 
-    /// <summary>
-    /// 해상도 설정
-    /// </summary>
+    /// <summary>해상도 설정</summary>
     public bool SetResolution(int index)
     {
         if (index < 0 || index >= availableResolutions.Count)
@@ -126,9 +114,7 @@ public class SettingManager : MonoBehaviour
         return true;
     }
 
-    /// <summary>
-    /// 해상도 불러오기
-    /// </summary>
+    /// <summary>해상도 불러오기</summary>
     private void LoadResolution()
     {
         Vector2Int savedSize = new(PlayerPrefs.GetInt(WIDTH_KEY), PlayerPrefs.GetInt(HEIGHT_KEY));

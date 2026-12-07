@@ -3,6 +3,9 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
 
 public class TitleScreenManager : MonoBehaviour
 {
@@ -87,9 +90,7 @@ public class TitleScreenManager : MonoBehaviour
         BeginGame(true);
     }
 
-    /// <summary>
-    /// 새 게임 시작
-    /// </summary>
+    /// <summary>새 게임 시작</summary>
     public void OnConfirmNewGameClick()
     {
         if (!NewGamePopupObj.activeSelf || isStarting)
@@ -97,9 +98,7 @@ public class TitleScreenManager : MonoBehaviour
         BeginGame(true);
     }
 
-    /// <summary>
-    /// 새 게임 취소 버튼
-    /// </summary>
+    /// <summary>새 게임 취소 버튼</summary>
     public void OnCancelNewGameClick()
     {
         if (isStarting)
@@ -138,13 +137,11 @@ public class TitleScreenManager : MonoBehaviour
             return;
         Application.Quit();
 #if UNITY_EDITOR
-        UnityEditor.EditorApplication.isPlaying = false;
+        EditorApplication.isPlaying = false;
 #endif
     }
     
-    /// <summary>
-    /// 팝업 닫기 버튼
-    /// </summary>
+    /// <summary>팝업 닫기 버튼</summary>
     public void OnCloseErrorButtonClick()
     {
         if (isStarting)
@@ -155,9 +152,7 @@ public class TitleScreenManager : MonoBehaviour
 
     //======================= 타이틀 기능들 ===========================
 
-    /// <summary>
-    /// 게임 시작.
-    /// </summary>
+    /// <summary>게임 시작.</summary>
     private async void BeginGame(bool newGame)
     {
         isStarting = true;
@@ -181,9 +176,7 @@ public class TitleScreenManager : MonoBehaviour
     }
 
 
-    /// <summary>
-    /// 타이틀 버튼들 상태 Refresh
-    /// </summary>
+    /// <summary>타이틀 버튼들 상태 Refresh</summary>
     private void RefreshMenu()
     {
         bool hasSavedGame = DataManager.Instance.HasSavedGame;
@@ -197,18 +190,14 @@ public class TitleScreenManager : MonoBehaviour
         MenuGroup.blocksRaycasts = menuAvailable;
     }
 
-    /// <summary>
-    /// 커서 보이기
-    /// </summary>
+    /// <summary>커서 보이기</summary>
     private static void ShowCursor()
     {
         Cursor.visible = true;
         Cursor.lockState = CursorLockMode.None;
     }
 
-    /// <summary>
-    /// 메세지 표시
-    /// </summary>
+    /// <summary>메세지 표시</summary>
     void ShowError(string message)
     {
         StatusText.text = message;

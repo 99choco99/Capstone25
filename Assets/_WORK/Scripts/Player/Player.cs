@@ -1,42 +1,38 @@
 using System;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 [RequireComponent(typeof(PlayerInputHandler), typeof(PlayerMotor), typeof(PlayerStats))]
 [RequireComponent(typeof(PlayerCombat), typeof(PlayerExecution), typeof(TargetingSystem))]
 [RequireComponent(typeof(PlayerInteraction))]
 public class Player : MonoBehaviour
 {
-    /// <summary>
-    /// 카메라 위치가 회전하는 궤도 중심
-    /// </summary>
     public Transform cameraRoot;
     public bool IsInitialized { get; private set; }
-
     public static Player Instance { get; private set; }
-
     public static event Action<Player> OnPlayerSpawned;
 
-    [field: Header("Core Systems")]
-    [field: SerializeField] public PlayerInputHandler InputHandler { get; private set; }
+    public PlayerInputHandler InputHandler { get; private set; }
     public PlayerInputBuffer InputBuffer => InputHandler.Buffer;
-    [field: SerializeField] public PlayerMotor Motor { get; private set; }
-    [field: SerializeField] public PlayerStats Stats { get; private set; }
+    public PlayerMotor Motor { get; private set; }
+    public PlayerStats Stats { get; private set; }
 
-    [field: Header("Combat")]
-    [field: SerializeField] public PlayerCombat Combat { get; private set; }
-    [field: SerializeField] public PlayerExecution Execution { get; private set; }
-    [field: SerializeField] public TargetingSystem TargetingSystem { get; private set; }
+    public PlayerCombat Combat { get; private set; }
+    public PlayerExecution Execution { get; private set; }
+    public TargetingSystem TargetingSystem { get; private set; }
 
     [field: Header("Animation")]
     [field: SerializeField] public AnimationController AnimatorController { get; private set; }
 
-    [field: Header("Interaction")]
-    [field: SerializeField] public PlayerInteraction Interaction { get; private set; }
+    public PlayerInteraction Interaction { get; private set; }
 
     public PlayerStateMachine StateMachine { get; private set; }
+    public bool IsLockOn => TargetingSystem.CurrentTarget != null;
 
-    public bool IsLockOn => TargetingSystem.HasTarget;
+    /// <summary>적의 전진 보정과 접촉 후 밀림에서 플레이어를 대상으로 삼을 수 있는 상태.</summary>
+    internal bool CanAct => isActiveAndEnabled && Motor.Controller.enabled && Stats.CanAct && !Stats.IsInvincible && !Execution.IsExecuting;
 
+    private Camera mainCamera;
 
     private void Awake()
     {
@@ -49,9 +45,6 @@ public class Player : MonoBehaviour
         Interaction = GetComponent<PlayerInteraction>();
     }
 
-    /// <summary>
-    /// 플레이어 데이터 준비
-    /// </summary>
     public void Init(PlayerData playerData)
     {
         if (IsInitialized)
@@ -63,10 +56,8 @@ public class Player : MonoBehaviour
         StateMachine = new PlayerStateMachine(this);
         WireSystem();
 
-        if (InputHandler.TryGetComponent<UnityEngine.InputSystem.PlayerInput>(out var unityInput))
-        {
+        if (InputHandler.TryGetComponent(out PlayerInput unityInput))
             unityInput.enabled = true;
-        }
 
         IsInitialized = true;
         Instance = this;
@@ -77,12 +68,11 @@ public class Player : MonoBehaviour
     {
         InputHandler.OnTargetPressed += TargetingSystem.ToggleTarget;
         InputHandler.OnInteractionPressed += Interaction.ExecuteInteraction;
-
+        InputHandler.OnInputReset += StateMachine.PlayerGuardState.ResetTiming;
         Stats.OnDamage += HandleDamageReceived;
         Stats.OnPostureBroken += HandlePostureBroken;
         Stats.OnDeath += HandleDeath;
     }
-
 
     private void Update()
     {
@@ -90,83 +80,62 @@ public class Player : MonoBehaviour
             return;
 
         if (IsLockOn)
-        {
             TargetingSystem.UpdateTargetChange(InputHandler.LookInput.x);
-        }
 
         Motor.HandleGroundCheck();
         StateMachine.Update();
         Motor.ApplyMovement();
     }
 
-
-    //============================= 패서드 패턴용 그냥 빠르게 가져오기 위해서  =================================
-
-    /// <summary>
-    /// 무적 설정
-    /// </summary>
-    public void SetInvincible(bool isInvincible)
-    {
-        Stats.IsInvincible = isInvincible;
-    }
-
-    /// <summary>
-    /// 카메라를 기준으로 이동방향 가져오기
-    /// </summary>
     public Vector3 GetDesiredMoveDirection()
     {
-        Transform camTransform = Camera.main.transform;
+        if (mainCamera == null)
+        {
+            mainCamera = Camera.main;
+            if (mainCamera == null)
+                return Vector3.zero;
+        }
+
+        Vector3 moveInput = InputHandler.MoveInput;
+        if (moveInput.x == 0f && moveInput.z == 0f)
+            return Vector3.zero;
+
+        Transform camTransform = mainCamera.transform;
         Vector3 camForward = camTransform.forward;
         camForward.y = 0f;
         Vector3 camRight = camTransform.right;
         camRight.y = 0f;
-
-        // 카메라 기준 키보드 입력 방향 계산
-        return (camForward.normalized * InputHandler.MoveInput.z + camRight.normalized * InputHandler.MoveInput.x).normalized;
+        return (camForward.normalized * moveInput.z + camRight.normalized * moveInput.x).normalized;
     }
 
-
-    //=============================== 전투 이벤트 모음 ===============================
-
-    /// <summary>
-    /// 실제로 데미지를 입었을 때
-    /// </summary>
     private void HandleDamageReceived(DamageResult result)
     {
-        if (Stats.IsDead || Stats.IsInvincible)
-            return;
-        if (Stats.IsHealthDepleted)
+        if (!Stats.CanReceiveDamage())
             return;
         if (Stats.IsPostureBroken && (!result.WasPostureBroken || result.DefenseType != DefenseType.None))
+        {
+            // 강공격을 막다가 체간이 붕괴하면 붕괴 모션을 유지한 채 가드 거리만큼 밀린다.
+            if (result.DefenseType == DefenseType.Guard && result.Request.IsHeavyAttack)
+                StateMachine.PlayerStunState.ApplyGuardKnockback(result);
             return;
+        }
 
-        StateMachine.CurrentState.HandleDamage(result);
+        StateMachine.CurrentState.ReactToDamage(result);
         Motor.StartKnockback(result);
     }
 
-    /// <summary>
-    /// 체간 붕괴시 발생
-    /// </summary>
     private void HandlePostureBroken()
     {
-        if (Stats.IsDead || StateMachine == null)
-            return;
-
-        if (StateMachine.CurrentState == StateMachine.PlayerStunState)
-            return;
-
-        StateMachine.TransitionTo(StateMachine.PlayerStunState);
+        if (!Stats.IsDead && StateMachine != null && StateMachine.CurrentState != StateMachine.PlayerStunState)
+            StateMachine.TransitionTo(StateMachine.PlayerStunState);
     }
 
     private void HandleDeath()
     {
         StateMachine.TransitionTo(StateMachine.PlayerDeadState);
-
         if (GameManager.Instance != null)
             GameManager.Instance.ShowDeathScreen(this);
     }
-
-    //================================ 구독 해제 ==========================================
 
     private void OnDestroy()
     {
@@ -174,15 +143,12 @@ public class Player : MonoBehaviour
         if (Instance == this)
             Instance = null;
 
-        UnwireSystem();
-    }
-
-    private void UnwireSystem()
-    {
         if (InputHandler != null)
         {
             InputHandler.OnTargetPressed -= TargetingSystem.ToggleTarget;
             InputHandler.OnInteractionPressed -= Interaction.ExecuteInteraction;
+            if (StateMachine != null)
+                InputHandler.OnInputReset -= StateMachine.PlayerGuardState.ResetTiming;
         }
         if (Stats != null)
         {

@@ -44,7 +44,7 @@ public sealed class PlayerGrowthSettings : ScriptableObject
     }
 
     /// <summary>공격력 배율</summary>
-    public float GetDamageScale(float attackPower)
+    public float GetDamageRatio(float attackPower)
     {
         float power = Mathf.Max(1f, attackPower);
         if (power <= 14f)

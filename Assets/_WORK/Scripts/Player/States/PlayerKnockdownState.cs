@@ -3,35 +3,24 @@ using UnityEngine;
 /// <summary>체간 붕괴와 별개인 강공격 그로기. 같은 모션을 쓰며 기존 행동 복귀 대기를 유지합니다.</summary>
 public sealed class PlayerKnockdownState : PlayerState
 {
-    private float stateTimer;
-    private float recoveryTimer;
+    private float phaseTimer;
     private bool isRecovering;
     private bool ownsInvincibility;
     // 기존 기상 클립(0.65초, 빠른 복귀는 1.25배)의 행동 대기를 보존합니다.
-    private float RecoveryDuration => CombatSettings.Current.PlayerKnockdownRecoveryDuration;
-    private float EarlyRecoveryDuration => RecoveryDuration / CombatSettings.Current.PlayerKnockdownEarlyRecoveryMultiplier;
     private float recoveryDuration;
 
     public PlayerKnockdownState(Player player, PlayerStateMachine stateMachine) : base(player, stateMachine) { }
 
-    public override bool UseRootMotion => false;
     public override PostureRecoveryMode PostureRecoveryMode => PostureRecoveryMode.HitReaction;
 
-    public override void Enter()
+    internal void EnterOrRestart()
     {
-        stateTimer = recoveryTimer = 0f;
-        isRecovering = false;
-        ownsInvincibility = false;
-        player.InputBuffer.Clear();
-        player.Motor.SetMovement(Vector3.zero);
-        player.Combat.EndAttack();
-        player.Combat.CurrentDefenseType = DefenseType.None;
-        player.AnimatorController.ForceStopLocomotion();
-        player.AnimatorController.PlayReaction(AnimHash.Knockdown);
-    }
+        if (stateMachine.CurrentState != this)
+        {
+            stateMachine.TransitionTo(this);
+            return;
+        }
 
-    public void RestartHit()
-    {
         if (isRecovering)
         {
             ReleaseInvincibility();
@@ -40,49 +29,61 @@ public sealed class PlayerKnockdownState : PlayerState
         }
 
         // 그로기 중 후속 강공격은 자세를 재시작하지 않고 위험 구간만 연장합니다.
-        stateTimer = 0f;
+        phaseTimer = 0f;
+    }
+
+    public override void Enter()
+    {
+        phaseTimer = 0f;
+        isRecovering = false;
+        ownsInvincibility = false;
+        player.InputBuffer.Clear();
+        StopActionMotion(false);
+        player.AnimatorController.StopLocomotion();
+        player.AnimatorController.PlayActionInSeconds(AnimHash.Knockdown, track: true);
     }
 
     public override void Update()
     {
-        player.Motor.SetMovement(Vector3.zero);
+        player.Motor.SetMoveVelocity(Vector3.zero);
+        phaseTimer += Time.deltaTime;
         if (!isRecovering)
         {
-            stateTimer += Time.deltaTime;
-            if (!player.AnimatorController.TryGetAttackProgress(AnimHash.Knockdown, out _, out float reactionProgress)
-                || reactionProgress < 1f)
+            if (!player.AnimatorController.GetProgress(AnimHash.Knockdown, out float knockdownProgress) || knockdownProgress < 1f)
                 return;
             float dodgeDelay = Mathf.Max(0f, CombatSettings.Current.PlayerKnockdownDodgeDelay);
-            if (stateTimer >= dodgeDelay && player.InputBuffer.ReadBufferedCommand() == ActionCommand.Dodge)
+            if (phaseTimer >= dodgeDelay && player.InputBuffer.Read() == ActionCommand.Dodge)
             {
                 player.InputBuffer.Clear();
-                BeginRecovery(true);
+                StartRecovery(true);
             }
-            else if (stateTimer >= Mathf.Max(dodgeDelay, CombatSettings.Current.PlayerKnockdownRecoveryDelay))
-                BeginRecovery(false);
+            else if (phaseTimer >= Mathf.Max(dodgeDelay, CombatSettings.Current.PlayerKnockdownRecoveryDelay))
+                StartRecovery(false);
             return;
         }
 
-        recoveryTimer += Time.deltaTime;
-        if (ownsInvincibility && recoveryTimer >= CombatSettings.Current.PlayerDodgeInvincibleDuration)
+        if (ownsInvincibility && phaseTimer >= CombatSettings.Current.PlayerDodgeInvincibleDuration)
             ReleaseInvincibility();
 
-        if (recoveryTimer >= recoveryDuration)
+        if (phaseTimer >= recoveryDuration)
             stateMachine.TransitionTo(player.InputHandler.GuardInput
                 ? stateMachine.PlayerGuardState
                 : stateMachine.PlayerGroundedState);
     }
 
-    private void BeginRecovery(bool dodge)
+    private void StartRecovery(bool dodge)
     {
         isRecovering = true;
-        recoveryTimer = 0f;
-        recoveryDuration = dodge ? EarlyRecoveryDuration : RecoveryDuration;
+        phaseTimer = 0f;
+        CombatSettings settings = CombatSettings.Current;
+        recoveryDuration = settings.PlayerKnockdownRecoveryDuration;
+        if (dodge)
+            recoveryDuration /= settings.PlayerKnockdownEarlyRecoveryMultiplier;
         player.Motor.StopKnockback();
         // 그로기 자세를 유지합니다. 누운 자세의 기상 모션은 재생하지 않습니다.
-        if (dodge && CombatSettings.Current.PlayerDodgeInvincibleDuration > 0f)
+        if (dodge && settings.PlayerDodgeInvincibleDuration > 0f)
         {
-            player.SetInvincible(true);
+            player.Stats.IsInvincible = true;
             ownsInvincibility = true;
         }
     }
@@ -91,14 +92,14 @@ public sealed class PlayerKnockdownState : PlayerState
     {
         if (!ownsInvincibility)
             return;
-        player.SetInvincible(false);
+        player.Stats.IsInvincible = false;
         ownsInvincibility = false;
     }
 
     public override void Exit()
     {
         ReleaseInvincibility();
-        stateTimer = recoveryTimer = 0f;
+        phaseTimer = 0f;
         isRecovering = false;
     }
 }

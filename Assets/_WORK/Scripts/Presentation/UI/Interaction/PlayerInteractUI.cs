@@ -43,9 +43,7 @@ public class PlayerInteractUI : MonoBehaviour
         playerInteraction.OnSelectionChanged -= RefreshPrompt;
     }
 
-    /// <summary>
-    /// 상호작용 안내 갱신
-    /// </summary>
+    /// <summary>상호작용 안내 갱신</summary>
     void RefreshPrompt(IInteractable newSelection)
     {
         uiContainer.SetActive(newSelection != null);
