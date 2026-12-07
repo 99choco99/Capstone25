@@ -14,247 +14,122 @@ public static partial class CombatReachBaker
 
     //============ 칼의 경로와 모션 전진량 ============
 
-    /// <summary>타격창 안에서 칼이 지나간 경로를 기록. 가드 후속타를 잴 때는 첫 타격창의 접촉 시점도 기록</summary>
-    private static void SampleAttack(PreviewRig preview, AttackData entry, AnimationClip entryClip, GuardClip guardClip,
-        List<Sweep> sweeps = null, List<GuardFrame> contactFrames = null)
+    /// <summary>타격창 안에서 칼이 지나간 경로를 기록.</summary>
+    private static List<Sweep> SampleAttack(PreviewRig preview, AttackData attack, AnimationClip clip, ISet<Transform> excludedPoints)
     {
-        preview.ResetPose();
-        Pose rootPose = Pose.identity;
-        Animator animator = preview.animator;
+        float end = attack.RecoveryStartFrame;
+        if (attack.ActiveStartFrame < 0f || end <= attack.ActiveStartFrame || end / AttackData.FrameRate > clip.length + SampleStep)
+            throw new InvalidOperationException($"{attack.name}: 타격창 프레임 오류");
 
-        HashSet<AttackData> visited = new();
-        AttackData attack = entry;
-        while (attack != null && visited.Add(attack))
-        {
-            AnimationClip clip = (attack == entry ? entryClip : null) ?? ResolveClip(preview.controller, attack.animationStateName);
-            float firstHitFrame = attack.ActiveStartFrame;
-            float recoveryStartFrame = attack.RecoveryStartFrame;
-            if (firstHitFrame < 0f || recoveryStartFrame <= firstHitFrame || recoveryStartFrame / AttackData.FrameRate > clip.length + SampleStep)
-                throw new InvalidOperationException($"{attack.name}: 타격창 프레임 오류");
-
-            EnemyAttackData enemyAttack = attack as EnemyAttackData;
-            List<WeaponPoint> points = preview.GetWeaponPoints(attack);
-            float endFrame = guardClip != null ? guardClip.GetEndFrame(attack, clip) : GetSampleEndFrame(attack);
-            PlayableGraph graph = PlayableGraph.Create("CombatReachBake");
-            try
-            {
-                PlaySampleClip(graph, animator, clip, "Reach");
-                graph.Evaluate(0f);
-                preview.SetPose(rootPose);
-
-                Vector3[] previousPositions = new Vector3[points.Count];
-                for (int i = 0; i < points.Count; i++)
-                    previousPositions[i] = points[i].transform.position;
-
-                const float framesPerStep = SampleStep * AttackData.FrameRate;
-                int steps = Mathf.CeilToInt(endFrame / framesPerStep);
-                for (int step = 1; step <= steps; step++)
-                {
-                    float previousFrame = (step - 1) * framesPerStep;
-                    // 소수 프레임으로 예약한 연계는 다음 샘플로 반올림하지 않고 그 자세에서 넘깁니다.
-                    float frame = guardClip != null && attack is PlayerAttackData ? Mathf.Min(step * framesPerStep, endFrame) : step * framesPerStep;
-                    float clipStep = (frame - previousFrame) / AttackData.FrameRate;
-                    graph.Evaluate(clipStep);
-
-                    rootPose.position += animator.deltaPosition;
-                    rootPose.rotation *= animator.deltaRotation;
-                    preview.SetPose(rootPose);
-
-                    guardClip?.RecordFrame(frame, rootPose, attack, clip.length, clipStep);
-                    GuardFrame contactFrame = null;
-                    if (contactFrames != null)
-                    {
-                        contactFrame = new GuardFrame { frame = frame, root = rootPose };
-                        contactFrames.Add(contactFrame);
-                    }
-                    RecordBladeSweeps(points, previousPositions, sweeps, firstHitFrame, guardClip, previousFrame, frame, contactFrame);
-                }
-            }
-            finally
-            {
-                if (graph.IsValid())
-                    graph.Destroy();
-            }
-
-            if (attack.HasHitWindow || enemyAttack == null || enemyAttack.RequireContactForCombo)
-                break;
-            attack = enemyAttack.NextComboAttack;
-        }
-    }
-
-    private static void RecordBladeSweeps(List<WeaponPoint> points, Vector3[] previousPositions, List<Sweep> sweeps, float firstHitFrame,
-        GuardClip guardClip, float previousFrame, float frame, GuardFrame contactFrame)
-    {
+        List<WeaponPoint> points = preview.GetWeaponPoints(attack, excludedPoints);
+        List<Sweep> sweeps = new();
+        preview.StartClip(clip);
+        Vector3[] previous = new Vector3[points.Count];
         for (int i = 0; i < points.Count; i++)
+            previous[i] = points[i].transform.position;
+
+        const float framesPerStep = SampleStep * AttackData.FrameRate;
+        int steps = Mathf.CeilToInt(end / framesPerStep);
+        for (int step = 1; step <= steps; step++)
         {
-            Vector3 previous = previousPositions[i];
-            Vector3 current = points[i].transform.position;
-            (float start, float end)[] windows = points[i].windows;
-            for (int w = 0; w < windows.Length; w++)
+            float frame = step * framesPerStep;
+            preview.SampleStep(SampleStep);
+            if (frame + framesPerStep < attack.ActiveStartFrame) continue;
+            for (int i = 0; i < points.Count; i++)
             {
-                (float start, float end) = windows[w];
-                if (!AttackHitWindow.TryGetSweepRatios(previousFrame, frame, start, end, out float startRatio, out float endRatio))
-                    continue;
-
-                Vector3 from = startRatio > 0f ? Vector3.Lerp(previous, current, startRatio) : previous;
-                Vector3 to = endRatio < 1f ? Vector3.Lerp(previous, current, endRatio) : current;
-                Sweep sweep = new(from, to, points[i].radius) { pointName = points[i].label };
-                sweeps?.Add(sweep);
-                contactFrame?.blades.Add((sweep, startRatio, endRatio));
-                if (guardClip != null && start == firstHitFrame)
-                    guardClip.AddBlade(sweep, startRatio, endRatio);
-            }
-            previousPositions[i] = current;
-        }
-    }
-
-    internal sealed class ForwardCurve
-    {
-        public float lastFrame;
-        public float[] forward;
-
-        public float Evaluate(float frame)
-        {
-            float sample = Mathf.Clamp01(frame / lastFrame) * (forward.Length - 1);
-            int from = (int)sample;
-            int to = Mathf.Min(from + 1, forward.Length - 1);
-            return Mathf.LerpUnclamped(forward[from], forward[to], sample - from);
-        }
-    }
-
-    /// <summary>원본 모션의 프레임별 전진량을 누적합니다. 뒤로 간 거리는 음수로 반영합니다.</summary>
-    private static ForwardCurve SampleForwardCurve(PreviewRig preview, AttackData attack, AnimationClip clip)
-    {
-        Animator animator = preview.animator;
-        float duration = Mathf.Min(clip.length, attack.totalFrames / AttackData.FrameRate);
-        int steps = Mathf.CeilToInt(duration / SampleStep);
-        if (steps < 1)
-            throw new InvalidOperationException($"{attack.name}: 전진량을 측정할 클립 길이가 없습니다.");
-
-        ForwardCurve forwardCurve = new()
-        {
-            lastFrame = duration * AttackData.FrameRate,
-            forward = new float[steps + 1]
-        };
-        PlayableGraph graph = PlayableGraph.Create("AttackForwardBake");
-        try
-        {
-            preview.ResetPose();
-            Pose rootPose = Pose.identity;
-            PlaySampleClip(graph, animator, clip, "ForwardCurve");
-            graph.Evaluate(0f);
-            preview.SetPose(rootPose);
-            float step = duration / steps;
-            for (int i = 1; i <= steps; i++)
-            {
-                graph.Evaluate(step);
-                Vector3 delta = animator.deltaPosition;
-                Vector3 forward = Vector3.ProjectOnPlane(rootPose.rotation * Vector3.forward, Vector3.up).normalized;
-                float distance = Vector3.Dot(delta, forward);
-                forwardCurve.forward[i] = forwardCurve.forward[i - 1] + distance;
-                rootPose.position += delta;
-                rootPose.rotation *= animator.deltaRotation;
-                preview.SetPose(rootPose);
+                WeaponPoint point = points[i];
+                Vector3 current = point.transform.position;
+                foreach (var (startFrame, endFrame) in point.windows)
+                {
+                    if (!AttackHitWindow.GetHitCheckRange(frame - framesPerStep, frame, startFrame, endFrame, out float start, out float finish))
+                        continue;
+                    sweeps.Add(new Sweep { from = start > 0f ? Vector3.Lerp(previous[i], current, start) : previous[i],
+                        to = finish < 1f ? Vector3.Lerp(previous[i], current, finish) : current,
+                        radius = point.radius, step = step, isBlade = point.isBlade });
+                }
+                previous[i] = current;
             }
         }
-        finally
-        {
-            if (graph.IsValid())
-                graph.Destroy();
-        }
-        return forwardCurve;
+        return sweeps;
     }
 
     private struct WeaponPoint
     {
         public Transform transform;
-        public string label;
+        public bool isBlade;
         public float radius;
         public (float start, float end)[] windows;
     }
 
-    private static float GetSampleEndFrame(AttackData attack)
-    {
-        if (attack.HasHitWindow || attack is not EnemyAttackData enemy)
-            return attack.RecoveryStartFrame;
-
-        float speed = enemy.GetPlaySpeed(1f);
-        float comboFrame = enemy.NextComboStartFrame > 0f ? enemy.NextComboStartFrame : enemy.totalFrames - AttackData.FrameRate * speed * AnimationController.AttackTransitionDuration;
-        return Mathf.Max(enemy.RecoveryStartFrame, comboFrame);
-    }
-
     private static (float start, float end)[] GetHitWindows(AttackData attack, WeaponSlot slot)
     {
-        if (!attack.HasHitWindow)
-            return Array.Empty<(float start, float end)>();
         if (attack is not EnemyAttackData enemyAttack)
             return new[] { (attack.ActiveStartFrame, attack.RecoveryStartFrame) };
 
         List<(float start, float end)> windows = new(enemyAttack.hitWindows.Length);
         foreach (AttackHitWindow window in enemyAttack.hitWindows)
-            if (window != null && window.Includes(window.startFrame, slot))
+            if (window != null && window.IsValid && (window.weapon == WeaponSlot.Any || window.weapon == slot))
                 windows.Add((window.startFrame, window.endFrame));
         return windows.ToArray();
     }
 
     //============ 클립과 미리보기 모델 ============
 
-    public static AnimationClip ResolveClip(RuntimeAnimatorController runtime, string stateName)
+    private static AnimationClip ResolveClip(RuntimeAnimatorController runtime, string stateName)
     {
-        List<AnimatorOverrideController> overrides = new();
-        while (runtime is AnimatorOverrideController overrideController)
+        if (runtime is AnimatorOverrideController overrideController)
         {
-            overrides.Add(overrideController);
-            runtime = overrideController.runtimeAnimatorController;
+            AnimationClip original = ResolveClip(overrideController.runtimeAnimatorController, stateName);
+            AnimationClip replacement = overrideController[original];
+            return replacement != null ? replacement : original;
         }
         if (runtime is not AnimatorController controller)
             throw new InvalidOperationException("Animator Controller가 없습니다.");
 
-        List<AnimatorState> matches = new();
+        AnimationClip clip = null;
+        int matches = 0;
+        bool usesPath = stateName != null && stateName.Contains(".");
         foreach (AnimatorControllerLayer layer in controller.layers)
             FindState(layer.stateMachine, layer.name);
-        if (matches.Count != 1 || matches[0].motion is not AnimationClip clip)
+        if (matches != 1 || clip == null)
             throw new InvalidOperationException($"{controller.name}/{stateName}: 단일 클립 상태를 유일하게 찾을 수 없습니다.");
-
-        for (int i = overrides.Count - 1; i >= 0; i--)
-        {
-            AnimationClip replacement = overrides[i][clip];
-            if (replacement != null)
-                clip = replacement;
-        }
         return clip;
 
         void FindState(AnimatorStateMachine machine, string path)
         {
             foreach (ChildAnimatorState state in machine.states)
-                if (state.state.name == stateName || path + "." + state.state.name == stateName)
-                    matches.Add(state.state);
+            {
+                string name = state.state.name;
+                if (name == stateName || (usesPath && path + "." + name == stateName))
+                {
+                    matches++;
+                    clip = state.state.motion as AnimationClip;
+                }
+            }
             foreach (ChildAnimatorStateMachine child in machine.stateMachines)
-                FindState(child.stateMachine, path + "." + child.stateMachine.name);
+                FindState(child.stateMachine, usesPath ? path + "." + child.stateMachine.name : null);
         }
     }
 
-    // 원본을 움직이지 않도록 측정용 트랜스폼만 한 번 복제하고, 같은 씬에서 여러 모션을 연달아 측정합니다.
+    // 원본을 움직이지 않도록 측정용 트랜스폼만 복제합니다.
     private sealed class PreviewRig : IDisposable
     {
         private readonly Transform sourceRoot;
         private readonly Weapon[] weapons;
         private readonly Dictionary<Transform, Transform> map = new();
         private readonly List<(Transform weapon, Transform hand, Pose offset)> weaponGrips = new();
-        private readonly List<(Transform transform, Vector3 position, Quaternion rotation)> initialLocalPoses = new();
         private readonly List<GameObject> sceneRoots = new();
         private readonly Scene scene;
         private readonly Pose animatorLocalPose;
-
-        public readonly Transform root;
-        public readonly Animator animator;
-        public readonly RuntimeAnimatorController controller;
+        private readonly Transform root;
+        private readonly Animator animator;
+        private PlayableGraph graph;
+        private Pose rootPose;
 
         public PreviewRig(Transform actor, Animator source)
         {
             sourceRoot = actor;
             weapons = actor.GetComponentsInChildren<Weapon>(true);
-            controller = source.runtimeAnimatorController;
             scene = EditorSceneManager.NewPreviewScene();
             try
             {
@@ -284,7 +159,6 @@ public static partial class CombatReachBaker
             else
             {
                 copy.SetParent(parent, false);
-                initialLocalPoses.Add((copy, original.localPosition, original.localRotation));
             }
             copy.SetLocalPositionAndRotation(original.localPosition, original.localRotation);
             copy.localScale = original.localScale;
@@ -321,10 +195,9 @@ public static partial class CombatReachBaker
             }
         }
 
-        public List<WeaponPoint> GetWeaponPoints(AttackData attack)
+        public List<WeaponPoint> GetWeaponPoints(AttackData attack, ISet<Transform> excludedPoints)
         {
             List<WeaponPoint> points = new();
-            HashSet<string> labels = new();
             foreach (Weapon weapon in weapons)
             {
                 if (weapon.HitPoints == null || (attack is EnemyAttackData enemy && weapon.WeaponGroup != enemy.WeaponGroup))
@@ -337,29 +210,38 @@ public static partial class CombatReachBaker
                 {
                     if (point == null)
                         continue;
-                    string name = weapon.Slot == WeaponSlot.Any ? point.name : $"{weapon.Slot}/{point.name}";
-                    string label = name;
-                    for (int copy = 2; !labels.Add(label); copy++)
-                        label = $"{name} ({copy})";
-                    points.Add(new WeaponPoint { transform = map[point], label = label, radius = weapon.HitCheckRadius, windows = windows });
+                    points.Add(new WeaponPoint { transform = map[point], isBlade = !excludedPoints.Contains(point), radius = weapon.HitCheckRadius, windows = windows });
                 }
             }
-            if (attack.HasHitWindow && points.Count == 0)
+            if (points.Count == 0)
                 throw new InvalidOperationException($"{sourceRoot.name}/{attack.name}: 타격창에 사용할 무기 판정점이 없습니다. 무기 그룹·슬롯과 판정점 연결을 확인하세요.");
             return points;
         }
 
-        public void ResetPose()
+        public void StartClip(AnimationClip clip)
         {
-            for (int i = 0; i < initialLocalPoses.Count; i++)
-            {
-                (Transform transform, Vector3 position, Quaternion rotation) = initialLocalPoses[i];
-                transform.SetLocalPositionAndRotation(position, rotation);
-            }
-            SetPose(Pose.identity);
+            rootPose = Pose.identity;
+            SetPose();
+
+            graph = PlayableGraph.Create("CombatReachBake");
+            graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+            AnimationClipPlayable playable = AnimationClipPlayable.Create(graph, clip);
+            playable.SetApplyFootIK(true);
+            AnimationPlayableOutput.Create(graph, "Reach", animator).SetSourcePlayable(playable);
+            graph.Play();
+            graph.Evaluate(0f);
+            SetPose();
         }
 
-        public void SetPose(Pose rootPose)
+        public void SampleStep(float seconds)
+        {
+            graph.Evaluate(seconds);
+            Vector3 delta = animator.deltaPosition;
+            rootPose = new Pose(rootPose.position + delta, rootPose.rotation * animator.deltaRotation);
+            SetPose();
+        }
+
+        private void SetPose()
         {
             if (animator.transform != root)
                 animator.transform.SetLocalPositionAndRotation(animatorLocalPose.position, animatorLocalPose.rotation);
@@ -372,20 +254,13 @@ public static partial class CombatReachBaker
 
         public void Dispose()
         {
+            if (graph.IsValid())
+                graph.Destroy();
             for (int i = 0; i < sceneRoots.Count; i++)
                 if (sceneRoots[i] != null)
                     UnityEngine.Object.DestroyImmediate(sceneRoots[i]);
             if (scene.IsValid())
                 EditorSceneManager.ClosePreviewScene(scene);
         }
-    }
-
-    private static void PlaySampleClip(PlayableGraph graph, Animator animator, AnimationClip clip, string outputName)
-    {
-        graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
-        AnimationClipPlayable playable = AnimationClipPlayable.Create(graph, clip);
-        playable.SetApplyFootIK(true);
-        AnimationPlayableOutput.Create(graph, outputName, animator).SetSourcePlayable(playable);
-        graph.Play();
     }
 }

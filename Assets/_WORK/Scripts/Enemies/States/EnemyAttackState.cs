@@ -8,7 +8,6 @@ public class EnemyAttackState : EnemyState
     private bool hasAttackContact;
     private AttackPhase phase;
     private float prevFrame;
-    private float reboundEndTime;
     private bool completed;
     private Vector3 attackForward;
     private float remainingAssistDistance;
@@ -22,6 +21,7 @@ public class EnemyAttackState : EnemyState
 
     public override bool UseRootMotion => !IsRebounding;
     public bool CanStartAnimPush => phase == AttackPhase.Active;
+    internal float TargetGap => nextAttack != null && nextAttack.HasHitWindow ? nextAttack.defaultStartDistance : 0f;
 
     public override bool CanEnterHitState => IsRebounding || Attack == null
         || (phase == AttackPhase.Recovery && nextAttack == null)
@@ -30,10 +30,6 @@ public class EnemyAttackState : EnemyState
     public EnemyAttackState(Enemy enemy, EnemyStateMachine stateMachine) : base(enemy, stateMachine) { }
 
     //============ 공격 진입과 준비 ============
-
-#if UNITY_EDITOR
-    public void PreviewForReach(EnemyAttackData attack) => EnterWith(attack);
-#endif
 
     internal void EnterWith(EnemyAttackData attack)
     {
@@ -108,20 +104,20 @@ public class EnemyAttackState : EnemyState
         remainingAssistDistance -= assistDistance;
     }
 
-    //============ 공격 진행과 후속타 ============
+    //================== 공격 진행과 후속타 =========================
 
     public override void Update()
     {
-        if (Attack == null)
-            return;
-
         if (IsRebounding)
         {
-            if (IsReboundComplete())
+            if (enemy.AIController.Defense.GetIntent() is EnemyIntent intent && intent.Type == EnemyIntentType.Guard)
             {
-                completed = true;
-                stateMachine.TransitionTo(stateMachine.EnemyGroundedState);
+                enemy.Combat.SetDefense(intent.Defense);
+                stateMachine.TransitionTo(stateMachine.EnemyGuardState);
             }
+            else if (IsReboundComplete())
+                CompleteAttack();
+
             return;
         }
 
@@ -137,8 +133,7 @@ public class EnemyAttackState : EnemyState
     /// <summary>공격 애니메이션 속 phase별 관리</summary>
     public void UpdateAnimation()
     {
-        if (IsRebounding || Attack == null
-            || !enemy.AnimationController.GetProgress(Attack.AnimationHash, out float currentFrame, out float attackProgress))
+        if (IsRebounding || !enemy.AnimationController.GetProgress(Attack.AnimationHash, out float currentFrame, out float attackProgress))
             return;
 
         enemy.AnimationController.Animator.speed = Attack.GetPlaySpeed(attackProgress);
@@ -164,10 +159,7 @@ public class EnemyAttackState : EnemyState
         }
 
         if (phase == AttackPhase.Recovery && !TryNextCombo(currentFrame) && currentFrame >= Attack.totalFrames)
-        {
-            completed = true;
-            stateMachine.TransitionTo(stateMachine.EnemyGroundedState);
-        }
+            CompleteAttack();
     }
 
     /// <summary>후속타 시도</summary>
@@ -204,7 +196,7 @@ public class EnemyAttackState : EnemyState
             || playerInfo.Gap <= comboAttack.MaxDistance + CombatSettings.Current.EnemyDistanceMargin;
     }
 
-    //============ 공격 접촉과 패링 반동 ============
+    //======================== 공격 접촉과 패링 반동 ========================
 
     internal void ResetAttackContact() => hasAttackContact = false;
 
@@ -214,40 +206,43 @@ public class EnemyAttackState : EnemyState
         remainingAssistDistance = 0f;
         hasAttackContact = true;
 
-        if (Attack != null && result.IsParryRebound)
+        if (result.IsParryRebound)
             BeginRebound(result);
     }
-
-    internal float TargetGap => nextAttack != null && nextAttack.HasHitWindow ? nextAttack.defaultStartDistance : 0f;
 
     /// <summary>현재 공격을 중단하고 패링 반동 상태로 전환</summary>
     private void BeginRebound(in DamageResult result)
     {
-        reboundEndTime = Time.time + Attack.ReboundHoldTime;
         nextAttack = null;
         phase = AttackPhase.Rebound;
 
         enemy.Combat.CloseAttackHitWindow();
         enemy.Motor.Stop();
 
+        //반동 애니메이션 및 넉백
         enemy.AnimationController.PlayActionInSeconds(AnimHash.AttackRebound, track: true);
         if (enemy.CanAct)
-            enemy.Motor.StartRebound(result);
+            enemy.Motor.ReboundKnockBack(result);
     }
 
-    /// <summary>패링 반동 완료처리</summary>
+    /// <summary>패링 반동이 완료 됐는지?</summary>
     private bool IsReboundComplete()
     {
-        if (Time.time < reboundEndTime)
-            return false;
         if (enemy.AnimationController.TrackedAnimationHash != AnimHash.AttackRebound)
             return true;
 
+        //진행시간 체크
         return enemy.AnimationController.GetProgress(AnimHash.AttackRebound, out float reboundProgress)
             && reboundProgress >= CombatSettings.Current.EnemyReboundExitProgress;
     }
 
     //============ 공격 종료 ============
+
+    private void CompleteAttack()
+    {
+        completed = true;
+        stateMachine.TransitionTo(stateMachine.EnemyGroundedState);
+    }
 
     public override void Exit()
     {

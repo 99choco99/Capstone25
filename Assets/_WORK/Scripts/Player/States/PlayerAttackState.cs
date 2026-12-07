@@ -17,23 +17,6 @@ public class PlayerAttackState : PlayerState
 
     public PlayerAttackState(Player player, PlayerStateMachine stateMachine) : base(player, stateMachine) { }
 
-    internal void EnterWith(PlayerAttackData attack, Enemy parriedEnemy)
-    {
-        nextAttack = attack;
-        stateMachine.TransitionTo(this);
-
-        // 같은 적의 반동 중 시작한 평타 첫타만, 원본 사거리가 모자란 만큼 보정한다.
-        if (stateMachine.CurrentState != this || parriedEnemy == null || parriedEnemy != player.TargetingSystem.CurrentTarget
-            || !parriedEnemy.StateMachine.EnemyAttackState.IsRebounding || attack != player.Combat.FirstAttackData || attack.MaxDistance <= 0f)
-            return;
-
-        Vector3 offset = parriedEnemy.transform.position - player.transform.position;
-        offset.y = 0f;
-        remainingCounterStep = offset.magnitude - attack.MaxDistance;
-        if (remainingCounterStep > 0f)
-            counterTarget = parriedEnemy;
-    }
-
     public override void Enter()
     {
         player.Motor.SetMoveVelocity(Vector3.zero);
@@ -53,11 +36,9 @@ public class PlayerAttackState : PlayerState
         }
 
         reboundTimer += Time.deltaTime;
-        player.Motor.SetMoveVelocity(Vector3.zero);
 
         // 적에게 패링당했을 때 반동 시간
-        bool reboundFinished = reboundTimer >= CombatSettings.Current.PlayerParriedRecoveryDuration;
-        if (!reboundFinished)
+        if (reboundTimer < CombatSettings.Current.PlayerParriedRecoveryDuration)
             return;
 
         //버퍼 확인
@@ -72,7 +53,6 @@ public class PlayerAttackState : PlayerState
     /// <summary>attackData 사용, 실질적인 공격 시작</summary>
     private void StartAttack(PlayerAttackData attack)
     {
-        counterTarget = null;
         if (attack == null)
         {
             stateMachine.TransitionTo(stateMachine.PlayerGroundedState);
@@ -90,10 +70,7 @@ public class PlayerAttackState : PlayerState
     /// <summary>현재 공격의 프레임을 읽고 공격을 진행시키는 함수</summary>
     public void UpdateAttackProgress()
     {
-        if (IsRebounding || currentAttack == null)
-            return;
-
-        if (!player.AnimatorController.GetFrame(currentAttack.AnimationHash, out float currentFrame))
+        if (IsRebounding || !player.AnimatorController.GetFrame(currentAttack.AnimationHash, out float currentFrame))
             return;
 
         UpdatePhase(currentFrame);
@@ -129,6 +106,7 @@ public class PlayerAttackState : PlayerState
         if (phase == AttackPhase.Active && currentFrame >= currentAttack.RecoveryStartFrame)
         {
             phase = AttackPhase.Recovery;
+            counterTarget = null;
             player.Combat.EndAttack(true);
         }
 
@@ -150,15 +128,25 @@ public class PlayerAttackState : PlayerState
     /// <summary>공격 확정 전 공격 취소</summary>
     private void CancelAttack()
     {
-        if (phase != AttackPhase.WindUp || player.Combat.IsAttackCommitted)
-            return;
-
-        ActionCommand command = player.InputBuffer.Read();
-        if (command != ActionCommand.Guard && command != ActionCommand.Dodge)
+        ActionCommand command = ReadAttackCancelInput();
+        if (command == ActionCommand.None)
             return;
 
         player.InputBuffer.Clear();
         stateMachine.TransitionTo(command == ActionCommand.Guard ? stateMachine.PlayerGuardState : stateMachine.PlayerDodgeState);
+    }
+    
+
+    /// <summary>
+    /// 공격 끊는 입력 읽는 함수
+    /// </summary>
+    private ActionCommand ReadAttackCancelInput()
+    {
+        if (phase != AttackPhase.WindUp || player.Combat.IsAttackCommitted)
+            return ActionCommand.None;
+
+        ActionCommand command = player.InputBuffer.Read();
+        return command is ActionCommand.Guard or ActionCommand.Dodge ? command : ActionCommand.None;
     }
 
     /// <summary>Recovery 페이즈 중 인풋 저장해둔거 처리하는 함수 </summary>
@@ -213,7 +201,7 @@ public class PlayerAttackState : PlayerState
 
         //공격자 넉백
         if (player.Stats.CanAct && !player.Execution.IsExecuting)
-            player.Motor.StartRebound(result);
+            player.Motor.ReboundKnockBack(result);
     }
 
     public override void Exit()
@@ -221,25 +209,50 @@ public class PlayerAttackState : PlayerState
         counterTarget = null;
         currentAttack = null;
         phase = AttackPhase.WindUp;
-        reboundTimer = 0f;
         player.Combat.EndAttack();
     }
 
-    //============================ 이동 보정 ==============================
+    //============================ 이동 보정 및 반동 공격 ==============================
 
+    /// <summary>
+    /// 반동 공격 시작
+    /// </summary>
+    internal void EnterAttack(PlayerAttackData attack, Enemy parriedEnemy)
+    {
+        nextAttack = attack;
+        stateMachine.TransitionTo(this);
+
+
+        if (stateMachine.CurrentState != this || parriedEnemy == null || parriedEnemy != player.TargetingSystem.CurrentTarget
+            || !parriedEnemy.StateMachine.EnemyAttackState.IsRebounding || attack.MaxDistance <= 0f)
+            return;
+
+        // 같은 적의 반동 중 시작한 평타 첫타만, 원본 사거리가 모자란 만큼 보정한다.
+        Vector3 distance = parriedEnemy.transform.position - player.transform.position;
+        distance.y = 0f;
+        remainingCounterStep = distance.magnitude - attack.MaxDistance;
+        if (remainingCounterStep > 0f)
+            counterTarget = parriedEnemy;
+    }
+
+    /// <summary>
+    /// 반동 공격 사거리 보정
+    /// </summary>
     internal void AssistCounterReach(ref Vector3 motion)
     {
         if (counterTarget == null)
             return;
-        if (counterTarget != player.TargetingSystem.CurrentTarget || !counterTarget.CanAct || phase is not (AttackPhase.WindUp or AttackPhase.Active))
+        if (counterTarget != player.TargetingSystem.CurrentTarget || !counterTarget.CanAct)
         {
             counterTarget = null;
             return;
         }
 
-        // 이미 내딛는 발걸음만 늘린다. 정지·후퇴 중에는 적에게 끌려가지 않는다.
+        // 적을 바라보는 방향 구하기
         Vector3 direction = Vector3.ProjectOnPlane(counterTarget.transform.position - player.transform.position, Vector3.up).normalized;
+        // 모션 전진량 구하기
         float step = Mathf.Min(remainingCounterStep, Mathf.Max(0f, Vector3.Dot(motion, direction)));
+       
         motion += direction * step;
         remainingCounterStep -= step;
         if (remainingCounterStep <= 0f)
@@ -248,9 +261,9 @@ public class PlayerAttackState : PlayerState
 
     public bool CanStartAnimPush => phase == AttackPhase.Active;
 
-    //============================ 적 AI 조회 ==============================
+    //============================ 적 AI가 조회하는 함수 ==============================
 
-    /// <summary>가드 유지 거리의 기준. 준비 중이면 현재 공격, 회수 중에 연타를 예약했으면 다음 공격을 반환합니다.</summary>
+    /// <summary>플레이어가 후속타를 할지 안할지 AI에게 미리 전달하는 함수</summary>
     public PlayerAttackData ContinuationAttack
     {
         get
@@ -259,13 +272,7 @@ public class PlayerAttackState : PlayerState
                 return null;
 
             if (phase == AttackPhase.WindUp)
-            {
-                ActionCommand command = player.InputBuffer.Read();
-                if (command == ActionCommand.Dodge)
-                    return player.Combat.IsAttackCommitted ? currentAttack : null;
-
-                return command != ActionCommand.Guard ? currentAttack : null;
-            }
+                return ReadAttackCancelInput() == ActionCommand.None ? currentAttack : null;
 
             if (phase != AttackPhase.Recovery || player.InputHandler.GuardInput)
                 return null;

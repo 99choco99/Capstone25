@@ -32,9 +32,6 @@ public class EnemyAttackData : AttackData
     public float ComboLinkFrame => Mathf.Max(RecoveryStartFrame, NextComboStartFrame);
     [InspectorName("빗나가면 연격 종료")] public bool RequireContactForCombo;
 
-    [Tooltip("이 공격이 패링으로 튕겼을 때 반동 상태를 유지하는 최소 시간입니다.")]
-    [InspectorName("패링 반동 유지 시간 (초)"), Min(0f)] public float ReboundHoldTime = 0.7f;
-
     [SerializeField, Min(0)] private int weaponGroup;
 
     [Tooltip("-1은 저항 없음, 0은 준비 동작 시작부터, 양수는 지정한 프레임부터 피격 경직에 저항합니다. 피해와 체간 피해, 패링 반동, 마지막 회수의 빈틈은 유지합니다.")]

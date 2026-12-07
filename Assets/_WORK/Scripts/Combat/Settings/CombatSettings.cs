@@ -154,14 +154,6 @@ public sealed class CombatSettings : ScriptableObject
         return GetNormalKnockback(request.ImpactLevel, defense);
     }
 
-    /// <summary>에디터에서 읽는 코드</summary>
-    public KnockbackSpec GetGuardKnockbackEditor(AttackData attack)
-    {
-        return attack.ImpactLevel == ImpactLevel.Heavy
-            ? GetHeavyGuardKnockback(attack.HeavyGuardKnockbackDistance)
-            : GetNormalKnockback(attack.ImpactLevel, DefenseType.Guard);
-    }
-
     /// <summary>강공격일 때</summary>
     private KnockbackSpec GetHeavyGuardKnockback(float attackKnockbackDistance)
     {
