@@ -5,17 +5,19 @@ public abstract class LivingEntity : MonoBehaviour, IDamageable
 {
     public abstract Faction TargetFaction { get; }
 
-    //====스탯====
+    //======= =스탯= ====
     public float MaxHp { get; protected set; }
     public float MaxPosture { get; protected set; }
     public float CurrentPosture { get; protected set; }
     public float CurrentHp { get; protected set; }
 
-    //====상태 변수====
+    //======== 상태 변수====
     public bool IsDead { get; private set; }
     public bool IsInvincible { get; set; }
     public bool IsHealthDepleted => CurrentHp <= 0f;
     public bool IsPostureBroken { get; private set; }
+    /// <summary>생존 상태이고 HP가 남아 있으며 체간이 무너지지 않았을 때만 행동할 수 있다.</summary>
+    public bool CanAct => !IsDead && !IsHealthDepleted && !IsPostureBroken;
 
     //==== 이벤트 ====
     public event Action<float, float> OnHpChanged;
@@ -28,8 +30,8 @@ public abstract class LivingEntity : MonoBehaviour, IDamageable
     private float currentRecoveryTimer;
     private int lastPostureDamageFrame = -1;
 
-    protected virtual IDefenser Defenser => null;
-    protected virtual float DeflectPostureMultiplier => 1f;
+    protected virtual IDefender Defender => null;
+    protected virtual float ReflectedPostureMultiplier => 1f;
     protected virtual PostureRecoveryMode CurrentPostureRecoveryMode => PostureRecoveryMode.Disabled;
     protected abstract CombatSettings.PostureRecovery PostureRecovery { get; }
 
@@ -39,15 +41,10 @@ public abstract class LivingEntity : MonoBehaviour, IDamageable
         MaxPosture = 100f;
     }
 
-    protected virtual void LateUpdate()
-    {
-        HandlePostureAutoRecovery();
-    }
+    protected virtual void LateUpdate() => PostureAutoRecovery();
 
-    /// <summary>
-    /// 체간 자동 회복
-    /// </summary>
-    private void HandlePostureAutoRecovery()
+    /// <summary>체간 자동 회복</summary>
+    private void PostureAutoRecovery()
     {
         if (IsDead || CurrentPosture <= 0f)
             return;
@@ -65,10 +62,7 @@ public abstract class LivingEntity : MonoBehaviour, IDamageable
             return;
         }
 
-        if (lastPostureDamageFrame == Time.frameCount)
-            return;
-
-        if (recoveryMode == PostureRecoveryMode.Disabled)
+        if (lastPostureDamageFrame == Time.frameCount || recoveryMode == PostureRecoveryMode.Disabled)
             return;
 
         float hpPercentage = MaxHp > 0f ? CurrentHp / MaxHp : 0f;
@@ -80,33 +74,31 @@ public abstract class LivingEntity : MonoBehaviour, IDamageable
         if (dynamicRecoveryRate <= 0f)
             return;
 
-        float previousPosture = CurrentPosture;
-        CurrentPosture = Mathf.Max(0f, CurrentPosture - dynamicRecoveryRate * Time.deltaTime);
-
-        if (!Mathf.Approximately(previousPosture, CurrentPosture))
-            OnPostureChanged?.Invoke(CurrentPosture, MaxPosture);
+        RestorePosture(dynamicRecoveryRate * Time.deltaTime);
     }
 
-    /// <summary>
-    /// 모든 공격을 계산하고 피해를 입히는 함수
-    /// </summary>
-    public DamageResult ReceiveDamage(in DamageRequest request)
+    /// <summary>모든 공격을 계산하고 피해를 입히는 함수. 데미지 파이프라인 두번째 지점</summary>
+    public bool ReceiveDamage(in DamageRequest request, out DamageResult result)
     {
         if (!CanReceiveDamage())
-            return DamageResult.Ignored(request);
+        {
+            result = default;
+            return false;
+        }
+        //방어 판정 -> 타격 결과 생성 -> HP,체간 적용 -> 피격 이벤트 -> 패링 체간 반사
+        DefenseType defense = Defender?.DecideDefense(request) ?? DefenseType.None;
 
-        DefenseType defense = Defenser != null ? Defenser.DecideDefense(request) : DefenseType.None;
-
-        float contactDistance = float.PositiveInfinity;
+        float contactGap = float.PositiveInfinity;
         if (request.Attacker != null)
         {
             Vector3 direction = transform.position - request.Attacker.transform.position;
             direction.y = 0f;
-            contactDistance = direction.magnitude;
+            contactGap = direction.magnitude;
         }
-        DamageResult result = DamageResult.Accepted(request, defense, contactDistance, IsPostureBroken);
 
-        DamagePayload payload = DamageCalculator.Calculate(request, defense, TargetFaction == Faction.PlayerTeam);
+        //넉백 계산 시작점
+        result = new DamageResult(request, defense, contactGap, IsPostureBroken);
+        DamagePayload payload = request.GetDamage(defense);
 
         float previousHp = CurrentHp;
         CurrentHp = Mathf.Max(0f, CurrentHp - payload.HealthDamage);
@@ -115,9 +107,9 @@ public abstract class LivingEntity : MonoBehaviour, IDamageable
             OnHpChanged?.Invoke(CurrentHp, MaxHp);
 
         // 완벽 패링도 체간 피해는 받지만 체간이 붕괴되진 않음.
-        bool canBreakPosture = defense != DefenseType.Parry;
-        bool postureBrokenNow = ApplyPostureDamage(payload.PostureDamage, canBreakPosture);
-        bool healthDepletedNow = previousHp > 0f && CurrentHp <= 0f;
+        bool parried = defense == DefenseType.Parry;
+        bool postureBrokenNow = ApplyPostureDamage(payload.PostureDamage, !parried);
+        bool healthDepletedNow = previousHp > 0f && IsHealthDepleted;
 
         if (healthDepletedNow)
         {
@@ -125,50 +117,34 @@ public abstract class LivingEntity : MonoBehaviour, IDamageable
             HandleHealthDepleted();
         }
         else if (postureBrokenNow)
-        {
             OnPostureBroken?.Invoke();
-        }
 
         OnDamage?.Invoke(result);
 
-        if (defense == DefenseType.Parry)
-            ApplyDeflectPosture(request);
+        //체간 반사
+        if (parried)
+            ApplyReflectedPosture(request);
 
-        return result;
+        return true;
     }
 
-    /// <summary>
-    /// 체간 피해만 적용
-    /// </summary>
+    /// <summary>체간 피해만 적용</summary>
     public void ReceivePostureDamage(float postureDamage)
     {
-        if (!CanReceiveDamage() || postureDamage <= 0f)
-            return;
-
-        bool postureBroken = ApplyPostureDamage(postureDamage, canBreak: true);
-
-        if (postureBroken)
+        if (CanReceiveDamage() && ApplyPostureDamage(postureDamage, true))
             OnPostureBroken?.Invoke();
     }
 
     /// <summary>데미지를 받을 수 있는 상태인지</summary>
-    protected virtual bool CanReceiveDamage()
-    {
-        return !IsDead && !IsInvincible && !IsHealthDepleted;
-    }
+    protected internal virtual bool CanReceiveDamage() => !IsDead && !IsInvincible && !IsHealthDepleted;
 
     /// <summary>
     /// 피가 0이 될 때 호출되는 함수
     /// <para>기본적으로 목숨이 없으면 Die함수 호출</para>
     /// </summary>
-    protected virtual void HandleHealthDepleted()
-    {
-        Die();
-    }
+    protected virtual void HandleHealthDepleted() => Die();
 
-    /// <summary>
-    /// 체간 데미지 적용
-    /// </summary>
+    /// <summary>체간 데미지 적용</summary>
     /// <returns>이번 체간 피해로 실제 체간 붕괴 조건을 처음 만족했다면 true.</returns>
     private bool ApplyPostureDamage(float postureDamage, bool canBreak)
     {
@@ -195,31 +171,23 @@ public abstract class LivingEntity : MonoBehaviour, IDamageable
         return brokeNow;
     }
 
-    /// <summary>
-    /// 패링 성공 시 체간 피해를 반사
-    /// </summary>
-    private void ApplyDeflectPosture(in DamageRequest request)
+    /// <summary>패링 성공 시 체간 피해를 반사</summary>
+    private void ApplyReflectedPosture(in DamageRequest request)
     {
         if (request.Attacker == null)
             return;
 
-        float postureDamage = request.DeflectedPostureDamage.HasValue
-            ? request.DeflectedPostureDamage.Value * DeflectPostureMultiplier
-            : request.RequestedPayload.PostureDamage * CombatSettings.Current.DeflectPostureRatio;
+        float postureDamage = request.ReflectedPostureDamage * ReflectedPostureMultiplier;
         if (postureDamage <= 0f)
             return;
 
-        if (!request.Attacker.TryGetComponent(out IDamageable attacker)
-            || attacker.IsDead
-            || attacker.TargetFaction == Faction.PlayerTeam)
+        if (!request.Attacker.TryGetComponent(out IDamageable attacker) || attacker.TargetFaction == Faction.PlayerTeam)
             return;
 
         attacker.ReceivePostureDamage(postureDamage);
     }
 
-    /// <summary>
-    /// 죽음 처리
-    /// </summary>
+    /// <summary>죽음 처리</summary>
     public virtual void Die()
     {
         if (IsDead)
@@ -229,16 +197,14 @@ public abstract class LivingEntity : MonoBehaviour, IDamageable
         OnDeath?.Invoke();
     }
 
-    /// <summary>
-    /// 체력 회복
-    /// </summary>
+    /// <summary>체력 회복</summary>
     public virtual void RestoreHealth(float heal)
     {
         CurrentHp = Mathf.Min(CurrentHp + Mathf.Max(0f, heal), MaxHp);
         OnHpChanged?.Invoke(CurrentHp, MaxHp);
     }
 
-    /// <summary>현재 쌓인 체간 피해를 지정량만큼 회복합니다. 붕괴 상태의 종료는 상태 머신에서 처리합니다.</summary>
+    /// <summary>현재 쌓인 체간 피해를 지정량만큼 회복</summary>
     public void RestorePosture(float amount)
     {
         if (IsDead || amount <= 0f)
@@ -250,9 +216,7 @@ public abstract class LivingEntity : MonoBehaviour, IDamageable
             OnPostureChanged?.Invoke(CurrentPosture, MaxPosture);
     }
 
-    /// <summary>
-    /// 체간 초기화
-    /// </summary>
+    /// <summary>체간 초기화</summary>
     public virtual void ResetPosture()
     {
         CurrentPosture = 0f;

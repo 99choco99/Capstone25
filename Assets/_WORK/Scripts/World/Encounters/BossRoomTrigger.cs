@@ -48,9 +48,7 @@ public class BossRoomTrigger : MonoBehaviour
     }
 
 
-    /// <summary>
-    /// 보스 연출 끝날 때
-    /// </summary>
+    /// <summary>보스 연출 끝날 때</summary>
     private void OnIntroStopped(PlayableDirector director)
     {
         director.stopped -= OnIntroStopped;
@@ -71,9 +69,7 @@ public class BossRoomTrigger : MonoBehaviour
         Boss.Sense.Alert(player.transform.position);
     }
 
-    /// <summary>
-    /// 보스방 잠금 상태와 투명벽 활성화
-    /// </summary>
+    /// <summary>보스방 잠금 상태와 투명벽 활성화</summary>
     private void SetRoomLocked(bool locked)
     {
         isLocked = locked;
@@ -89,9 +85,7 @@ public class BossRoomTrigger : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 보스룸 세팅 초기화
-    /// </summary>
+    /// <summary>보스룸 세팅 초기화</summary>
     private void ClearBossRoom()
     {
         if (!isActiveAndEnabled || !isLocked)

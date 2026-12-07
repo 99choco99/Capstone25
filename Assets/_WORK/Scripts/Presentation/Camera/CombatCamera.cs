@@ -2,9 +2,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-/// <summary>
-
-/// </summary>
 [DefaultExecutionOrder(-100)]
 [DisallowMultipleComponent]
 [RequireComponent(typeof(CinemachineCamera))]
@@ -56,7 +53,7 @@ public class CombatCamera : MonoBehaviour
             return;
 
         Enemy currentTarget = player.TargetingSystem.CurrentTarget;
-        SetCameraInputEnabled(!player.IsLockOn);
+        SetCameraInputEnabled(currentTarget == null);
 
         Vector3 playerAimPosition = GetCameraLookPosition();
         if (currentTarget != null)
@@ -118,7 +115,7 @@ public class CombatCamera : MonoBehaviour
         if (player != null)
             player.InputHandler.OnCursorStateChanged -= HandleCursorState;
 
-        SetCameraInputEnabled(allowOrbitInput: false, forceResetInput: true);
+        SetCameraInputEnabled(false, true);
     }
 
     private void OnDestroy()
@@ -154,7 +151,7 @@ public class CombatCamera : MonoBehaviour
     private void HandleCursorState(bool isUIOpen)
     {
         inputController.enabled = !isUIOpen;
-        SetCameraInputEnabled(!player.IsLockOn, forceResetInput: true);
+        SetCameraInputEnabled(!player.IsLockOn, true);
     }
 
     /// <summary>플레이어의 카메라 조작을 켜거나 끄고 forceResetInput으로 이전 입력을 지우기도 함.</summary>
@@ -287,9 +284,7 @@ public class CombatCamera : MonoBehaviour
         orbitalFollow.VerticalAxis.Value = orbitalFollow.VerticalAxis.ClampValue(currentPitch + pitchChangeThisFrame);
     }
 
-    /// <summary>
-    /// 락온 시 이번 프레임에 적용할 축의 각도 변화량을 계산후 반환
-    /// </summary>
+    /// <summary>락온 시 이번 프레임에 적용할 축의 각도 변화량을 계산후 반환</summary>
     private float CalculateOrbitAngleChange(float remainingAngle, float maxSpeed, float deltaTime)
     {
         if (remainingAngle == 0f || deltaTime <= 0f)
@@ -303,9 +298,7 @@ public class CombatCamera : MonoBehaviour
 
     //============================= 인살 카메라 복귀 ========================================
 
-    /// <summary>
-    /// 연출 카메라의 마지막 출력 방향을 FreeCam 궤도에 인계
-    /// </summary>
+    /// <summary>연출 카메라의 마지막 출력 방향을 FreeCam 궤도에 인계</summary>
     public void ReturnToCombatCamera(Vector3 outputPosition, Quaternion outputRotation)
     {
         if (cinemachineCam == null || cinemachineCam.Follow == null)
@@ -314,6 +307,6 @@ public class CombatCamera : MonoBehaviour
         cinemachineCam.ForceCameraPosition(outputPosition, outputRotation);
         orbitalFollow.HorizontalAxis.CancelRecentering();
         orbitalFollow.VerticalAxis.CancelRecentering();
-        SetCameraInputEnabled(player == null || !player.IsLockOn, forceResetInput: true);
+        SetCameraInputEnabled(player == null || !player.IsLockOn, true);
     }
 }

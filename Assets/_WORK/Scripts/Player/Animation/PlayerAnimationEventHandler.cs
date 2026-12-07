@@ -1,10 +1,12 @@
 ﻿using UnityEngine;
 
 [RequireComponent(typeof(Animator))]
+[DefaultExecutionOrder(-300)]
 public class PlayerAnimationEventHandler : MonoBehaviour
 {
     Player player;
     Animator Anim;
+    private PlayerAttackState evaluatedAttack;
 
     private void Awake()
     {
@@ -18,14 +20,18 @@ public class PlayerAnimationEventHandler : MonoBehaviour
     {
         if (player.StateMachine.CurrentState != null && player.StateMachine.CurrentState.UseRootMotion)
         {
-            player.Motor.ApplyRootMotion(Anim.deltaPosition, Anim.deltaRotation);
+            player.Motor.HandleRootMotion(Anim.deltaPosition, Anim.deltaRotation);
 
-            if (player.StateMachine.CurrentState is PlayerAttackState attackState)
-            {
-                attackState.UpdateAnimation();
-                if (player.StateMachine.CurrentState == attackState)
-                    attackState.RotateDuringWindUp();
-            }
+            evaluatedAttack = player.StateMachine.CurrentState as PlayerAttackState;
         }
+    }
+
+    // Animator가 자세를 갱신한 뒤 검사하기 위해 LateUpdate
+    private void LateUpdate()
+    {
+        PlayerAttackState attack = evaluatedAttack;
+        evaluatedAttack = null;
+        if (attack != null && player.StateMachine.CurrentState == attack)
+            attack.UpdateAttackProgress();
     }
 }

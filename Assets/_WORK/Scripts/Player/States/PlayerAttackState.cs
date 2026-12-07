@@ -2,272 +2,275 @@ using UnityEngine;
 
 public class PlayerAttackState : PlayerState
 {
-    // 적에게 패링당했을 때 반동 시간
-    private float DeflectReboundDuration => CombatSettings.Current.PlayerParriedRecoveryDuration;
-
-    private PlayerAttackData currentAttackData;
-    private AttackPhase currentPhase;
+    private PlayerAttackData nextAttack;
+    private PlayerAttackData currentAttack;
+    private AttackPhase phase;
+    private float previousAttackFrame;
     private float reboundTimer;
-    private bool hasAcceptedContact;
+    private Enemy counterTarget;
+    private float remainingCounterStep;
 
-    private bool HasAttackWithHitWindow => currentAttackData != null && currentAttackData.HasHitWindow;
-
-    public bool IsRebounding => currentPhase == AttackPhase.Rebound;
+    public bool IsRebounding => phase == AttackPhase.Rebound;
     public override bool UseRootMotion => !IsRebounding;
-    public bool CanApplyAttackPressure => currentPhase == AttackPhase.Active;
-    public bool CanMaintainAttackPressure => !IsRebounding && HasAttackWithHitWindow;
-    public bool CanAssistAttackReach => !IsRebounding && HasAttackWithHitWindow
-        && player.AnimatorController.TryGetAttackProgress(currentAttackData.AnimationHash, out float frame, out _)
-        && frame < currentAttackData.RecoveryStartFrame;
-    public bool HasAttackContinuation
+
+    //============ 공격 시작 ============
+
+    public PlayerAttackState(Player player, PlayerStateMachine stateMachine) : base(player, stateMachine) { }
+
+    internal void EnterWith(PlayerAttackData attack, Enemy parriedEnemy)
     {
-        get
-        {
-            if (!HasAttackWithHitWindow)
-                return false;
+        nextAttack = attack;
+        stateMachine.TransitionTo(this);
 
-            // 적 AI는 준비 중인 공격과 회수 중에 입력한 다음 콤보를 위협으로 봅니다.
-            if (currentPhase == AttackPhase.WindUp)
-                return player.InputBuffer.ReadBufferedCommand() != ActionCommand.Guard;
+        // 같은 적의 반동 중 시작한 평타 첫타만, 원본 사거리가 모자란 만큼 보정한다.
+        if (stateMachine.CurrentState != this || parriedEnemy == null || parriedEnemy != player.TargetingSystem.CurrentTarget
+            || !parriedEnemy.StateMachine.EnemyAttackState.IsRebounding || attack != player.Combat.FirstAttackData || attack.MaxDistance <= 0f)
+            return;
 
-            return currentPhase == AttackPhase.Recovery
-                && !player.InputHandler.GuardInput
-                && currentAttackData.NextComboAttack != null
-                && currentAttackData.NextComboAttack.HasHitWindow
-                && player.InputBuffer.ReadBufferedCommand() == ActionCommand.Attack;
-        }
-    }
-
-    /// <summary>실제 타격 구간을 헛친 공격의 현재 회수 시간을 반환합니다. 피격·패링·취소는 제외합니다.</summary>
-    public bool TryGetWhiffRecovery(out float elapsed, out float remaining)
-    {
-        elapsed = remaining = 0f;
-        if (hasAcceptedContact || currentPhase != AttackPhase.Recovery
-            || !HasAttackWithHitWindow
-            || !player.AnimatorController.TryGetAttackProgress(currentAttackData.AnimationHash, out float frame, out _)
-            || frame < currentAttackData.RecoveryStartFrame || frame >= currentAttackData.totalFrames)
-            return false;
-
-        elapsed = (frame - currentAttackData.RecoveryStartFrame) / currentAttackData.FramesPerSecond;
-        remaining = (currentAttackData.totalFrames - frame) / currentAttackData.FramesPerSecond;
-        return true;
-    }
-
-    public PlayerAttackState(Player player, PlayerStateMachine stateMachine) : base(player, stateMachine)
-    {
+        Vector3 offset = parriedEnemy.transform.position - player.transform.position;
+        offset.y = 0f;
+        remainingCounterStep = offset.magnitude - attack.MaxDistance;
+        if (remainingCounterStep > 0f)
+            counterTarget = parriedEnemy;
     }
 
     public override void Enter()
     {
-        player.Motor.SetMovement(Vector3.zero);
+        player.Motor.SetMoveVelocity(Vector3.zero);
         player.AnimatorController.UpdateLocomotion(0, 0);
 
-        currentAttackData = stateMachine.RequestedAttackData;
-        stateMachine.RequestedAttackData = null;
-
-        ExecuteAttackData();
+        PlayerAttackData attack = nextAttack;
+        nextAttack = null;
+        StartAttack(attack);
     }
 
     public override void Update()
     {
         if (!IsRebounding)
         {
-            //공격 취소 시도 검사
             CancelAttack();
             return;
         }
 
         reboundTimer += Time.deltaTime;
-        player.Motor.SetMovement(Vector3.zero);
+        player.Motor.SetMoveVelocity(Vector3.zero);
 
-        bool reboundFinished = reboundTimer >= DeflectReboundDuration;
+        // 적에게 패링당했을 때 반동 시간
+        bool reboundFinished = reboundTimer >= CombatSettings.Current.PlayerParriedRecoveryDuration;
         if (!reboundFinished)
             return;
 
-        // 반동이 끝났을 때 누르고 있거나 아직 유효한 가드 입력만 받습니다.
-        if (player.InputHandler.GuardInput || player.InputBuffer.ReadBufferedCommand() == ActionCommand.Guard)
-            stateMachine.PlayerGuardState.EnterFromRebound();
+        //버퍼 확인
+        if (player.InputHandler.GuardInput || player.InputBuffer.Read() == ActionCommand.Guard)
+            stateMachine.TransitionTo(stateMachine.PlayerGuardState);
         else
             stateMachine.TransitionTo(stateMachine.PlayerGroundedState);
     }
 
-    public void UpdateAnimation()
+    //======================= 공격 진행 흐름 =====================
+
+    /// <summary>attackData 사용, 실질적인 공격 시작</summary>
+    private void StartAttack(PlayerAttackData attack)
     {
-        if (IsRebounding || currentAttackData == null
-            || !player.AnimatorController.TryGetAttackProgress(currentAttackData.AnimationHash, out float currentFrame, out _))
+        counterTarget = null;
+        if (attack == null)
+        {
+            stateMachine.TransitionTo(stateMachine.PlayerGroundedState);
             return;
+        }
 
-        if (currentFrame < currentAttackData.commitFrame)
-            return;
-
-        AttackCommit(currentFrame); // 공격을 확정
-        UpdatePhase(currentFrame); // 시간에 따른 페이즈 전환
-        if (stateMachine.CurrentState != this)
-            return;
-        HandleCombatInput(currentFrame); // 현재 페이즈에 따른 유저 입력 처리
+        currentAttack = attack;
+        phase = AttackPhase.WindUp;
+        previousAttackFrame = 0f;
+        player.Combat.PrepareAttack(currentAttack);
+        if (!player.AnimatorController.PlayActionInSeconds(currentAttack.AnimationHash, AnimationController.AttackTransitionDuration, speed: currentAttack.AnimationSpeed))
+            stateMachine.TransitionTo(stateMachine.PlayerGroundedState);
     }
 
-    /// <summary>
-    /// 공격 확정 전 공격 취소
-    /// </summary>
-    private void CancelAttack()
+    /// <summary>현재 공격의 프레임을 읽고 공격을 진행시키는 함수</summary>
+    public void UpdateAttackProgress()
     {
-        if (currentPhase != AttackPhase.WindUp || player.Combat.IsAttackCommitted)
+        if (IsRebounding || currentAttack == null)
             return;
 
-        ActionCommand cmd = player.InputBuffer.ReadBufferedCommand();
-        if (cmd != ActionCommand.Guard && cmd != ActionCommand.Dodge)
+        if (!player.AnimatorController.GetFrame(currentAttack.AnimationHash, out float currentFrame))
+            return;
+
+        UpdatePhase(currentFrame);
+    }
+
+    /// <summary>시간에 따라 공격 페이즈 변경</summary>
+    private void UpdatePhase(float currentFrame)
+    {
+        float previousFrame = previousAttackFrame;
+        previousAttackFrame = currentFrame;
+
+        if (phase == AttackPhase.WindUp)
+        {
+            player.Combat.CommitAttack(currentFrame); // 공격을 확정할 수 있는지?
+
+            if (player.Combat.IsAttackCommitted && currentFrame >= currentAttack.ActiveStartFrame)
+            {
+                phase = AttackPhase.Active;
+                player.Combat.OpenAttackHitWindow();
+            }
+            else
+                RotateToTargetOrMove(player.IsLockOn ? Vector3.zero : player.GetDesiredMoveDirection());
+        }
+
+        //검 판정이 켜져있는 동안 처리할 거
+        if (phase is AttackPhase.WindUp or AttackPhase.Active)
+        {
+            player.Combat.UpdateAttackHitWindow(previousFrame, currentFrame);
+            if (IsRebounding || stateMachine.CurrentState != this)
+                return;
+        }
+
+        if (phase == AttackPhase.Active && currentFrame >= currentAttack.RecoveryStartFrame)
+        {
+            phase = AttackPhase.Recovery;
+            player.Combat.EndAttack(true);
+        }
+
+        if (phase != AttackPhase.Recovery || stateMachine.CurrentState != this)
+            return;
+
+        //다시 복귀
+        if (currentFrame >= currentAttack.totalFrames)
+        {
+            stateMachine.TransitionTo(stateMachine.PlayerGroundedState);
+            return;
+        }
+
+        ProcessReservedInput(currentFrame); // 현재 페이즈에 따른 유저 입력 처리
+    }
+
+    //============ 공격 취소와 회수 입력 ============
+
+    /// <summary>공격 확정 전 공격 취소</summary>
+    private void CancelAttack()
+    {
+        if (phase != AttackPhase.WindUp || player.Combat.IsAttackCommitted)
+            return;
+
+        ActionCommand command = player.InputBuffer.Read();
+        if (command != ActionCommand.Guard && command != ActionCommand.Dodge)
             return;
 
         player.InputBuffer.Clear();
-        stateMachine.TransitionTo(cmd == ActionCommand.Guard
-            ? stateMachine.PlayerGuardState
-            : stateMachine.PlayerDodgeState);
+        stateMachine.TransitionTo(command == ActionCommand.Guard ? stateMachine.PlayerGuardState : stateMachine.PlayerDodgeState);
     }
 
-    /// <summary>
-    /// Attack을 확정짓는 순간. Enemy에게 이벤트 발송, 더이상 공격 취소 불가
-    /// </summary>
-    private void AttackCommit(float currentFrame)
+    /// <summary>Recovery 페이즈 중 인풋 저장해둔거 처리하는 함수 </summary>
+    private void ProcessReservedInput(float currentFrame)
     {
-        if (player.Combat.IsAttackCommitted || currentPhase != AttackPhase.WindUp)
+        ActionCommand command = player.InputBuffer.Read();
+        if (player.InputHandler.GuardInput || command == ActionCommand.Guard)
         {
-            return;
-        }
-
-        float remainingFrames = currentAttackData.ActiveStartFrame - currentFrame;
-        float remainingUntilActive = Mathf.Max(0f, remainingFrames / currentAttackData.FramesPerSecond);
-
-        player.Combat.CommitCurrentAttack(Time.time + remainingUntilActive);
-    }
-
-    /// <summary>
-    /// 시간에 따라 공격 페이즈 변경
-    /// </summary>
-    private void UpdatePhase(float currentFrame)
-    {
-        if (currentPhase == AttackPhase.WindUp && currentFrame >= currentAttackData.ActiveStartFrame)
-        {
-            currentPhase = AttackPhase.Active;
-            player.Combat.OpenAttackHitWindow();
-        }
-        if (currentPhase == AttackPhase.Active && currentFrame >= currentAttackData.RecoveryStartFrame)
-        {
-            currentPhase = AttackPhase.Recovery;
-            player.Combat.EndAttack(preservePressure: CanMaintainAttackPressure);
-        }
-        if (currentPhase == AttackPhase.Recovery && currentFrame >= currentAttackData.totalFrames)
-        {
-            stateMachine.TransitionTo(stateMachine.PlayerGroundedState);
-        }
-    }
-
-    /// <summary>
-    /// attack중 인풋 저장 
-    /// </summary>
-    private void HandleCombatInput(float currentFrame)
-    {
-        if (currentPhase != AttackPhase.Recovery)
-        {
-            return;
-        }
-
-        ActionCommand cmd = player.InputBuffer.ReadBufferedCommand();
-        if (player.InputHandler.GuardInput || cmd == ActionCommand.Guard)
-        {
-            player.Combat.PreserveAttackRecovery(currentAttackData, currentFrame);
+            player.Combat.KeepAttackDelay(currentAttack, currentFrame);
             stateMachine.TransitionTo(stateMachine.PlayerGuardState);
             return;
         }
 
-        if (currentFrame < currentAttackData.comboStartFrame)
-        {
+        if (currentFrame < currentAttack.comboStartFrame)
             return;
-        }
 
-        if (cmd == ActionCommand.Attack)
-        {
-            bool canDeathblow = player.TargetingSystem.GetDeathblowPlan(out DeathblowPlan opportunity);
-            PlayerAttackData nextComboAttack = currentAttackData.NextComboAttack;
-            // 인살도 콤보도 시작할 수 없으면 공격 입력을 소비하지 않습니다.
-            if (!canDeathblow && nextComboAttack == null)
-                return;
-
-            player.InputBuffer.Clear();
-            if (canDeathblow)
-            {
-                stateMachine.EnterDeathblow(opportunity);
-                return;
-            }
-
-            currentAttackData = nextComboAttack;
-            ExecuteAttackData();
-        }
-        else if (cmd == ActionCommand.Dodge)
+        if (command == ActionCommand.Dodge)
         {
             player.InputBuffer.Clear();
             stateMachine.TransitionTo(stateMachine.PlayerDodgeState);
-        }
-    }
-
-    /// <summary>
-    /// attackData 사용, 실질적인 공격 시작
-    /// </summary>
-    private void ExecuteAttackData()
-    {
-        if (currentAttackData == null)
-        {
-            stateMachine.TransitionTo(stateMachine.PlayerGroundedState);
             return;
         }
 
-        player.Motor.PrepareAttackReach(currentAttackData);
-        currentPhase = AttackPhase.WindUp;
-        hasAcceptedContact = false;
-        player.AnimatorController.PlayAttack(currentAttackData.AnimationHash, currentAttackData.AnimationSpeed);
-        player.Combat.SetCurrentAttackData(currentAttackData);
+        if (command != ActionCommand.Attack || RequestDeathblow())
+            return;
+
+        PlayerAttackData nextComboAttack = currentAttack.NextComboAttack;
+        if (nextComboAttack == null)
+            return;
+
+        player.InputBuffer.Clear();
+        StartAttack(nextComboAttack);
     }
 
-    /// <summary>
-    /// 공격이 상대에게 닿아 결과가 확정됐을 때
-    /// </summary>
-    public override void HandleAttackAccepted(in DamageResult result)
-    {
-        // TryResolve가 성공한 승인 결과만 전달됩니다.
-        hasAcceptedContact = true;
+    //============ 타격 결과와 종료 ============
 
+    /// <summary>공격이 상대에게 닿아 결과가 확정됐을 때</summary>
+    public override void AttackAccepted(in DamageResult result)
+    {
+        counterTarget = null;
         if (!result.IsParryRebound)
             return;
 
         reboundTimer = 0f;
-        currentPhase = AttackPhase.Rebound;
+        phase = AttackPhase.Rebound;
 
         //판정 닫기
         player.Combat.EndAttack();
-        player.Motor.StopAttackReach();
-        player.Motor.SetMovement(Vector3.zero);
+        player.Motor.SetMoveVelocity(Vector3.zero);
 
-        player.AnimatorController.PlayReaction(AnimHash.AttackRebound);
-    }
+        player.AnimatorController.PlayActionInSeconds(AnimHash.AttackRebound, track: true);
 
-    /// <summary>
-    /// WindUp 동안 공격 방향을 조절
-    /// </summary>
-    public void RotateDuringWindUp()
-    {
-        if (currentPhase != AttackPhase.WindUp)
-            return;
-
-        RotateToTargetOrMove(player.IsLockOn ? Vector3.zero : player.GetDesiredMoveDirection());
+        //공격자 넉백
+        if (player.Stats.CanAct && !player.Execution.IsExecuting)
+            player.Motor.StartRebound(result);
     }
 
     public override void Exit()
     {
-        player.Motor.StopAttackReach();
-        currentAttackData = null;
-        currentPhase = AttackPhase.WindUp;
+        counterTarget = null;
+        currentAttack = null;
+        phase = AttackPhase.WindUp;
         reboundTimer = 0f;
-        hasAcceptedContact = false;
         player.Combat.EndAttack();
+    }
+
+    //============================ 이동 보정 ==============================
+
+    internal void AssistCounterReach(ref Vector3 motion)
+    {
+        if (counterTarget == null)
+            return;
+        if (counterTarget != player.TargetingSystem.CurrentTarget || !counterTarget.CanAct || phase is not (AttackPhase.WindUp or AttackPhase.Active))
+        {
+            counterTarget = null;
+            return;
+        }
+
+        // 이미 내딛는 발걸음만 늘린다. 정지·후퇴 중에는 적에게 끌려가지 않는다.
+        Vector3 direction = Vector3.ProjectOnPlane(counterTarget.transform.position - player.transform.position, Vector3.up).normalized;
+        float step = Mathf.Min(remainingCounterStep, Mathf.Max(0f, Vector3.Dot(motion, direction)));
+        motion += direction * step;
+        remainingCounterStep -= step;
+        if (remainingCounterStep <= 0f)
+            counterTarget = null;
+    }
+
+    public bool CanStartAnimPush => phase == AttackPhase.Active;
+
+    //============================ 적 AI 조회 ==============================
+
+    /// <summary>가드 유지 거리의 기준. 준비 중이면 현재 공격, 회수 중에 연타를 예약했으면 다음 공격을 반환합니다.</summary>
+    public PlayerAttackData ContinuationAttack
+    {
+        get
+        {
+            if (currentAttack == null)
+                return null;
+
+            if (phase == AttackPhase.WindUp)
+            {
+                ActionCommand command = player.InputBuffer.Read();
+                if (command == ActionCommand.Dodge)
+                    return player.Combat.IsAttackCommitted ? currentAttack : null;
+
+                return command != ActionCommand.Guard ? currentAttack : null;
+            }
+
+            if (phase != AttackPhase.Recovery || player.InputHandler.GuardInput)
+                return null;
+
+            return player.InputBuffer.Read() == ActionCommand.Attack ? currentAttack.NextComboAttack : null;
+        }
     }
 }

@@ -164,9 +164,7 @@ public class GameManager : MonoBehaviour
         SaveGame();
     }
 
-    /// <summary>
-    /// 로딩 화면을 거쳐 실제 씬을 교체
-    /// </summary>
+    /// <summary>로딩 화면을 거쳐 실제 씬을 교체</summary>
     private async Awaitable ChangeGameScene(string sceneName)
     {
         if (deathUI != null)
@@ -202,9 +200,7 @@ public class GameManager : MonoBehaviour
 
     //====================== 데이터 검증 ===========================
 
-    /// <summary>
-    /// 씬 변환 가능한지 검증
-    /// </summary>
+    /// <summary>씬 변환 가능한지 검증</summary>
     private void ValidateSceneChange(string sceneName)
     {
         if (IsChangingScene)

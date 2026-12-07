@@ -1,1561 +1,377 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-/// <summary>
-/// AI의 전투 모드
-/// </summary>
-public enum EnemyTacticalMode
-{
-    Idle,
-    Chase,
-    Engage
-}
-
 /// <summary>AI의 의도 종류</summary>
-public enum EnemyIntentType
-{
-    HoldPosition,
-    Chase,
-    Space,
-    Strafe,
-    Attack,
-    Guard
-}
+public enum EnemyIntentType { HoldPosition, Chase, Strafe, Attack, Guard }
 
-/// <summary>
-/// AI의 의도 정보
-/// </summary>
+/// <summary>AI의 의도 정보</summary>
 public readonly struct EnemyIntent
 {
     public EnemyIntentType Type { get; }
-    public Vector3 TargetPosition { get; }
+    public Vector3 PlayerPosition { get; }
     public EnemyAttackData AttackData { get; }
     public DefenseType Defense { get; }
+    public float StopDistance { get; }
 
-    private EnemyIntent(
-        EnemyIntentType type,
-        Vector3 targetPosition = default,
-        EnemyAttackData attack = null,
-        DefenseType defense = DefenseType.None)
+    private EnemyIntent(EnemyIntentType type, Vector3 playerPosition = default, EnemyAttackData attack = null, DefenseType defense = DefenseType.None, float stopDistance = 0f)
     {
         Type = type;
-        TargetPosition = targetPosition;
+        PlayerPosition = playerPosition;
         AttackData = attack;
         Defense = defense;
+        StopDistance = stopDistance;
     }
 
     public static EnemyIntent Hold() => new(EnemyIntentType.HoldPosition);
-    public static EnemyIntent Chase(Vector3 position) => new(EnemyIntentType.Chase, position);
-    public static EnemyIntent Space(Vector3 position) => new(EnemyIntentType.Space, position);
-    public static EnemyIntent Strafe(Vector3 position) => new(EnemyIntentType.Strafe, position);
+    public static EnemyIntent Chase(Vector3 playerPosition, float stopDistance) => new(EnemyIntentType.Chase, playerPosition, stopDistance: stopDistance);
+    public static EnemyIntent Strafe(Vector3 playerPosition) => new(EnemyIntentType.Strafe, playerPosition);
     public static EnemyIntent Attack(EnemyAttackData attack) => new(EnemyIntentType.Attack, default, attack);
     public static EnemyIntent Guard(DefenseType defense) => new(EnemyIntentType.Guard, default, null, defense);
 }
 
-/// <summary>
-/// 다음 행동을 결정하는 AI 두뇌
-/// </summary>
+/// <summary>다음 행동을 결정하는 AI 두뇌</summary>
 [RequireComponent(typeof(EnemyAttackObserver))]
 public class EnemyAIController : MonoBehaviour
 {
-    private enum CombatStep
-    {
-        Engage,
-        Space,
-        Observe
-    }
-
-    private const int LongComboHitCount = 3;
-    private const float MaxParryChance = 0.7f;
-    private const float NoCounterPauseDuration = 0.25f;
-
-    private EnemyAttackObserver attackObserver;
     private Enemy enemy;
-    private EnemyStats stats;
     private EnemyMotor motor;
-
     private EnemyData data;
-    private readonly EnemyExchange exchange = new();
-    private readonly EnemyCombatDistance combatDistance = new();
-    private readonly EnemyAttackPreparation attackPreparation = new();
-    private readonly EnemyPatternHistory patternHistory = new();
-    public float ObservationDistance => combatDistance.ObservationDistance;
-    private bool UsesExchange => data.exchange != null && data.exchange.enabled;
-    private bool UsesAttackPolicy => data.attackPolicy != null && data.attackPolicy.UsesReferenceDecisions;
-    private readonly EnemyReferenceInput referenceInput = new();
-    private readonly int[] referenceWeights = new int[EnemyReferenceDecision.BudgetSize];
-    private EnemyAttackPolicy.ReferenceBinding selectedReferenceBinding;
-    private EnemyAttackData selectedReferenceAttack;
-    private bool referenceRetreatInProgress;
-    private int reboundReferenceEvent = 200200;
-    public EnemyReferenceChoice LastReferenceChoice { get; private set; }
-    public EnemyReferenceMapping LastReferenceMapping { get; private set; }
-    public string LastReferenceAdaptation { get; private set; }
-    private bool isReboundSelection;
-    private readonly Dictionary<int, float> policyActionTimes = new();
-    private bool hasChosenObservation;
-    private float nextDefenseDecisionTime = float.NegativeInfinity;
-    private float counterContactTime;
-    private float policyCounterStartTime = float.NegativeInfinity;
-    public float DefenseDecisionReadyTime { get; private set; }
 
-    public EnemyTacticalMode TacticalMode { get; private set; } = EnemyTacticalMode.Idle;
-    public float StrafeDistance =>
-        Time.time < responseOpportunityEndTime ? recoverySpacingDistance
-        : exchange.HasPlan ? exchange.GetWaitingDistance(ObservationDistance)
-        : combatStep != CombatStep.Engage || attackPreparation.Attack == null ? ObservationDistance
-        : GetApproachTargetDistance(attackPreparation.Attack);
-    public float ChaseStoppingDistance => attackPreparation.Attack != null
-        ? GetApproachTargetDistance(attackPreparation.Attack) : data.combatRange;
-    public EnemyAttackData ReservedAttack => attackPreparation.Attack;
-    public float PreparationTimeRemaining => attackPreparation.GetRemainingTime(Time.time);
-    public bool IsPreparingRetreat => attackPreparation.IsPreparingRetreat;
-    public bool IsBurstApproach => attackPreparation.Attack != null
-        && (IsGapClosingAttack(attackPreparation.Attack)
-        || attackPreparation.IsRetreatReentry);
-    public EnemyAttackData LastStartedPattern => patternHistory.LastStartedPattern;
+    private readonly List<EnemyAttackData> attackCandidates = new();
 
-    /// <summary>
-    /// 현재 가능한 공격들
-    /// </summary>
-    private readonly List<EnemyAttackData> validAttacks = new();
-    // 후보의 인덱스와 가중치를 함께 보관해 두 목록의 순서를 따로 맞추지 않습니다.
-    private readonly List<(int AttackIndex, float Weight)> referenceCandidates = new();
-    private readonly List<float> referenceFallbackScores = new();
-    private readonly Dictionary<EnemyAttackData, float> coolTimes = new();
-    private readonly HashSet<EnemyAttackData> missingAttackAnimations = new();
-    private readonly Dictionary<EnemyAttackData, float> failedPreparations = new();
-    private EnemyAttackData queuedRetreatReentry;
-    private float retreatObservationDuration;
-    private float retreatReentryDeadline;
-    private EnemyAttackContext attackContext = EnemyAttackContext.Neutral;
-    private CombatStep combatStep;
-    private float combatStepStartTime;
-    private float observationSpacingDeadline;
-    private bool hasRespondedToCloseRange;
-    private Vector3 observationDirection;
-    private Vector3 observationTargetPosition;
-    private float observationDuration;
+    private EnemyAttackData lastPattern;
 
-    private float attackTimer;
-    private bool IsAttackReady => Time.time >= attackTimer;
-    private float responseOpportunityEndTime = float.NegativeInfinity;
-    private float recoverySpacingDistance;
+    private EnemyAttackSituation attackSituation = EnemyAttackSituation.Normal;
+    private bool hasRequestedStrafe;
+    // 일반 공격은 예약하지 않는다. 반격만 첫 타격이 들어갈 시각을 맞춰 기다린다.
+    private EnemyAttackData pendingCounter;
+    private float counterHitTime;
+    private float counterExpiresAt;
+    private float nextAttackTime;
+    private float nextBackstepTime;
+    private float chaseRetryTime;
+    private float parryTime = float.NegativeInfinity;
 
-    // 같은 공격을 중복 판단하지 않기 위한 식별자
-    private int lastAttackVersion = -1;
-    private DefenseType pendingDefense;
-    private float pendingDefenseTime;
-    private bool hasPendingDefense;
-    private int recentGuardCount;
-    private float lastGuardTime;
-    private Player guardTarget;
-    private int lastWhiffVersion = -1;
-    private float lastWhiffPunishTime = float.NegativeInfinity;
-    private float navigationRetryTime;
-    private Vector3 failedNavigationTarget;
+    internal EnemyDefenseDecision Defense { get; private set; }
 
-    private bool counterReserved;
-    public bool HasReservedCounter => counterReserved;
-    private float counterDelayTime;
-    private bool waitingForPlayerRebound;
-    private float noCounterPauseEndTime;
+    private bool IsAttackReady => Time.time >= nextAttackTime;
+    public bool IsWaitingToChooseCounter => parryTime >= 0f;
     public bool IsCounterAttack { get; private set; }
 
-    private bool NeedsPostureRecovery => stats.CurrentPosture >= stats.MaxPosture * data.counterRecoveryPostureRatio;
+    //============ 참조 연결 ============
 
-    //============ 초기화와 전투 문맥 정리 ============
-
+    /// <summary>컴포넌트 연결</summary>
     private void Awake()
     {
         enemy = GetComponent<Enemy>();
-        attackObserver = GetComponent<EnemyAttackObserver>();
-        stats = GetComponent<EnemyStats>();
+        EnemyAttackObserver observer = GetComponent<EnemyAttackObserver>();
+        EnemyStats stats = GetComponent<EnemyStats>();
         motor = GetComponent<EnemyMotor>();
         data = stats.Data;
-        combatDistance.Refresh(data, transform, Player.Instance);
-        // 현재 적은 모두 원본 기반 정책으로 행동합니다. 누락된 연결을 옛 선택 방식으로 숨기지 않습니다.
-        if (!UsesAttackPolicy)
-            Debug.LogError("EnemyAIController: 지원 버전의 EnemyAttackPolicy를 EnemyData에 연결해야 합니다.", this);
-    }
-
-    private void LateUpdate()
-    {
-        if (!waitingForPlayerRebound
-            || Player.Instance?.StateMachine?.CurrentState is PlayerAttackState { IsRebounding: true })
-            return;
-
-        // 플레이어의 반동이 끝난 프레임부터 추가 대기를 시작한다.
-        waitingForPlayerRebound = false;
-        noCounterPauseEndTime = Time.time + NoCounterPauseDuration;
-    }
-
-    private void OnDisable()
-    {
-        ResetCombatContext();
-        patternHistory.Clear();
-        policyActionTimes.Clear();
-        missingAttackAnimations.Clear();
-        referenceInput.Reset();
-        LastReferenceChoice = default;
-        LastReferenceMapping = EnemyReferenceMapping.None;
-        LastReferenceAdaptation = null;
-        lastWhiffVersion = -1;
-        lastWhiffPunishTime = float.NegativeInfinity;
-        navigationRetryTime = 0f;
-        waitingForPlayerRebound = false;
-        noCounterPauseEndTime = 0f;
-    }
-
-    public void ResetCombatContext()
-    {
-        exchange.Reset();
-        isReboundSelection = false;
-        referenceInput.ResetExchange();
-        selectedReferenceBinding = null;
-        selectedReferenceAttack = null;
-        referenceRetreatInProgress = false;
-        nextDefenseDecisionTime = policyCounterStartTime = float.NegativeInfinity;
-        hasChosenObservation = false;
-
-
-        queuedRetreatReentry = null;
-        hasRespondedToCloseRange = false;
-        ResetGuardPressure();
-        combatStep = CombatStep.Engage;
-        CancelCounter();
-        IsCounterAttack = false;
-        attackContext = EnemyAttackContext.Neutral;
-        SetApproachAttack(null);
-        hasPendingDefense = false;
-        lastAttackVersion = -1;
-        responseOpportunityEndTime = float.NegativeInfinity;
-    }
-
-    public void FinishHitReaction()
-    {
-        ResetCombatContext();
-        ResetActionTimer();
+        Defense = new EnemyDefenseDecision(observer, data);
     }
 
     //============ 행동 의도 선택 ============
 
-    /// <summary>
-    /// 현재 감지 값을 읽고 이번 프레임의 행동 의도를 반환
-    /// </summary>
-    public EnemyIntent SelectIntent(in EnemyTargetInfo perception, bool canStrafeWhileWaiting = true)
+    /// <summary>현재 감지 값을 읽고 이번 프레임의 행동 의도를 반환</summary>
+    public EnemyIntent SelectIntent(in EnemySenseInfo playerInfo, bool canMove = true)
     {
-        if (!UsesAttackPolicy)
-            return EnemyIntent.Hold();
-
-        float navigationTolerance = Mathf.Max(0.5f, data.distanceTolerance);
-        bool waitingForNavigation = Time.time < navigationRetryTime
-            && (perception.TargetPosition - failedNavigationTarget).sqrMagnitude <= navigationTolerance * navigationTolerance;
-        if (!perception.HasTarget)
+        //대상이 없으면 교전 초기화
+        if (!playerInfo.HasPlayerPosition)
         {
-            enemy.ReleasePlayerLevel();
-            ResetCombatContext();
-            SetTacticalMode(EnemyTacticalMode.Idle);
-
+            ResetCombat();
             return EnemyIntent.Hold();
         }
 
-        if (!perception.CanSeeTarget)
+        bool waitToChase = Time.time < chaseRetryTime;
+        //시야에서 놓치면 추격 또는 대기
+        if (!playerInfo.CanSeePlayer)
         {
-            ResetCombatContext();
-            SetTacticalMode(EnemyTacticalMode.Chase);
-            return waitingForNavigation ? EnemyIntent.Hold() : EnemyIntent.Chase(perception.TargetPosition);
+            ResetCombat();
+            return waitToChase ? EnemyIntent.Hold() : EnemyIntent.Chase(playerInfo.LastPosition, data.combatRange);
         }
 
-        enemy.CapturePlayerLevel();
-        combatDistance.Refresh(data, transform, Player.Instance);
-        UpdateTacticalModeByDistance(perception.Distance);
+        // 패링으로 얻은 반격 기회는 한 번만 사용
+        if (IsWaitingToChooseCounter || pendingCounter != null)
+            return SelectCounterIntent(playerInfo);
 
-        if (attackPreparation.Attack != null
-            && !attackPreparation.IsRetreatReentry
-            && !SupportsSelectionContext(
-            attackPreparation.Attack,
-            attackContext))
-            SetApproachAttack(null);
-
-        // 대응에 성공한 상대의 공격 준비를 기다리는 동안에는 현재 간격에서 횡이동합니다.
-        if (Time.time < responseOpportunityEndTime)
-        {
-            recoverySpacingDistance = perception.Distance;
-            return canStrafeWhileWaiting ? EnemyIntent.Strafe(perception.TargetPosition) : EnemyIntent.Hold();
-        }
-
-        //반격
-        if (HasReservedCounter)
-        {
-            if (Time.time < counterDelayTime)
-                return EnemyIntent.Hold();
-
-            return SelectDeflectResponse(perception);
-        }
-
-        if (attackPreparation.Attack != null && Time.time < policyCounterStartTime)
-            return canStrafeWhileWaiting ? EnemyIntent.Strafe(perception.TargetPosition) : EnemyIntent.Hold();
-
-        bool isPausingAfterParry = waitingForPlayerRebound || Time.time < noCounterPauseEndTime;
-        if (!isPausingAfterParry && canStrafeWhileWaiting && TryGetWhiffIntent(perception, out EnemyIntent whiffIntent))
-            return whiffIntent;
-
-        // 방어판단 우선
-        if (GetDefenseIntent(out EnemyIntent defenseIntent))
-        {
-            exchange.Reset();
-            queuedRetreatReentry = null;
-            if (combatStep != CombatStep.Engage)
-                combatStepStartTime = Time.time;
-            if (attackContext == EnemyAttackContext.AfterDeflectApproach
-                || attackContext == EnemyAttackContext.AfterDeflectFollowup)
-                attackContext = EnemyAttackContext.Neutral;
-            SetApproachAttack(null);
+        //공격보다 방어 판단이 우선
+        if (Defense.GetIntent() is EnemyIntent defenseIntent)
             return defenseIntent;
-        }
 
-        if (waitingForNavigation)
+        if (waitToChase)
             return EnemyIntent.Hold();
 
-        // 반격을 넘겼다면 방어는 허용하되, 잠깐 일반 공격 대신 이동한다.
-        if (isPausingAfterParry)
-            return canStrafeWhileWaiting ? EnemyIntent.Strafe(perception.TargetPosition) : EnemyIntent.Hold();
-
-        if (TryGetExchangeIntent(perception, canStrafeWhileWaiting, out EnemyIntent exchangeIntent))
-            return exchangeIntent;
-
-        return SelectEngagementIntent(perception, canStrafeWhileWaiting);
+        return SelectCombatIntent(playerInfo, canMove);
     }
 
-    private EnemyIntent SelectEngagementIntent(in EnemyTargetInfo perception, bool canStrafeWhileWaiting)
+    //======================== 일반 교전과 공격 대기 =======================
+
+    /// <summary>교전과 공격 대기 중 할 행동을 고름.</summary>
+    private EnemyIntent SelectCombatIntent(in EnemySenseInfo playerInfo, bool canMove)
     {
-        // 근접 공방과 원거리 진입은 관찰보다 우선합니다. 공격/반격의 대기 시간은 유지합니다.
-        if (perception.Distance > data.closePressureDistance + data.distanceTolerance)
-            hasRespondedToCloseRange = false;
-        if (queuedRetreatReentry == null && !IsPreparingRetreat && !NeedsPostureRecovery)
+        float gap = playerInfo.Gap;
+        bool isClose = gap <= data.CloseCombatDistance;
+        float observationGap = motor.ObservationGap;
+        float maxStrafeGap = observationGap + data.strafeChaseMargin;
+
+        // 약간 멀리 있을 때 strafe
+        if (!isClose && canMove && motor.IsStrafing && gap <= maxStrafeGap)
+            return EnemyIntent.Strafe(playerInfo.LastPosition);
+
+        if (gap > observationGap + CombatSettings.Current.EnemyDistanceMargin)
         {
-            Vector3 playerMovement = perception.TargetPosition - observationTargetPosition;
-            playerMovement.y = 0f;
-            bool playerClosed = Vector3.Dot(playerMovement, observationDirection.normalized)
-                >= (data.exchange?.closingInterruptDistance ?? data.distanceTolerance);
-            if (perception.Distance <= data.closePressureDistance && (combatStep == CombatStep.Engage || playerClosed))
-            {
-                combatStep = CombatStep.Engage;
-                if (!hasRespondedToCloseRange
-                    && attackPreparation.Attack != null
-                    && attackPreparation.Attack != attackPreparation.CloseRangeFallback
-                    && attackPreparation.Attack.PatternRole != EnemyAttackRole.Retreat
-                    && perception.Distance < attackPreparation.Attack.StartMinDistance - data.distanceTolerance)
-                    SetApproachAttack(null);
-                hasRespondedToCloseRange = true;
-                if (!IsAttackReady)
-                    return EnemyIntent.Hold();
-            }
-            else if (combatStep != CombatStep.Engage && perception.Distance >= data.distantAttackDistance
-                && IsAttackReady && (perception.Distance > ObservationDistance + data.observationDistanceTolerance
-                    || combatStep == CombatStep.Observe && Time.time - combatStepStartTime >= observationDuration))
-            {
-                combatStep = CombatStep.Engage;
-                // 관찰을 끝낼 때 한 번 재선택합니다. 접근 중에는 예약/제한 시간을 유지합니다.
-                SetApproachAttack(null);
-            }
+            // 경계값 보정
+            if (gap > maxStrafeGap)
+                hasRequestedStrafe = false;
+            attackSituation = EnemyAttackSituation.Normal;
+            return canMove ? EnemyIntent.Chase(playerInfo.LastPosition, observationGap) : EnemyIntent.Hold();
         }
 
-        if (combatStep == CombatStep.Engage && queuedRetreatReentry == null && !NeedsPostureRecovery
-            && perception.Distance >= data.distantAttackDistance)
+        // 공격 전 옆걸음은 한 번만 요청
+        if (!isClose && canMove && !hasRequestedStrafe && attackSituation == EnemyAttackSituation.Normal
+            && (Player.Instance == null || !Player.Instance.Stats.IsPostureBroken))
         {
-            if (attackPreparation.Attack == null)
-                SetApproachAttack(ChooseAttack(perception.Distance, attackContext, allowApproach: true));
-            if (!IsAttackReady && attackPreparation.Attack != null && IsGapClosingAttack(attackPreparation.Attack))
-                return perception.Distance > attackPreparation.Attack.StartMaxDistance
-                    ? EnemyIntent.Chase(perception.TargetPosition) : EnemyIntent.Hold();
+            hasRequestedStrafe = true;
+            return EnemyIntent.Strafe(playerInfo.LastPosition);
         }
 
-        if (combatStep != CombatStep.Engage)
-        {
-            if (queuedRetreatReentry != null && Time.time >= retreatReentryDeadline)
-                queuedRetreatReentry = null;
-            bool spacingTimedOut = Time.time >= observationSpacingDeadline;
-            bool tooClose = perception.Distance < ObservationDistance - data.observationDistanceTolerance;
-            if (combatStep == CombatStep.Observe && tooClose)
-                combatStep = CombatStep.Space;
+        if (!IsAttackReady)
+            return EnemyIntent.Hold();
 
-            if (combatStep == CombatStep.Space)
-            {
-                EnemyAttackData retreat = data.retreatAttack;
-                if (!spacingTimedOut && !attackObserver.IsPlayerAttacking && retreat != null
-                    && NeedsPostureRecovery
-                    && retreat.SupportsContext(attackContext) && retreat.IsInStartRange(perception.Distance) && CanRetreat()
-                    && (!coolTimes.TryGetValue(retreat, out float cooldown) || cooldown <= Time.time))
-                    return BeginAttack(retreat);
-
-                if (perception.Distance >= ObservationDistance - Mathf.Max(
-                    data.arrivalTolerance,
-                    data.observationDistanceTolerance * 0.5f))
-                    StartObservation(perception.TargetPosition);
-                else if (!spacingTimedOut && !attackObserver.IsPlayerAttacking)
-                    return EnemyIntent.Space(perception.TargetPosition);
-                else if (!IsAttackReady)
-                    return EnemyIntent.Hold();
-                // 후퇴가 막히거나 상대가 계속 붙으면 관찰을 끝내고 다음 공격을 판단합니다.
-            }
-
-            if (combatStep == CombatStep.Observe)
-            {
-                float minimumObservation = queuedRetreatReentry != null
-                    ? retreatObservationDuration
-                    : observationDuration;
-                if (!IsAttackReady || Time.time - combatStepStartTime < minimumObservation)
-                    return EnemyIntent.Strafe(perception.TargetPosition);
-            }
-
-            bool observingRetreat = queuedRetreatReentry != null;
-            combatStep = CombatStep.Engage;
-
-            if (observingRetreat)
-            {
-                EnemyAttackData reentry = queuedRetreatReentry;
-                queuedRetreatReentry = null;
-                SetApproachAttack(reentry);
-                attackPreparation.BeginReentry(retreatReentryDeadline);
-            }
-            else if (attackPreparation.Attack != null)
-            {
-                // 관찰에 쓴 시간은 선택한 공격의 거리 준비 제한 시간에서 제외합니다.
-                SetApproachAttack(attackPreparation.Attack);
-            }
-        }
-
-        //공격
-        // 추적 중에도 사거리가 긴 공격이 등록되어 있으면 사용 가능
-        if (IsAttackReady)
-        {
-            if (attackPreparation.Attack == null)
-                SetApproachAttack(ChooseAttack(perception.Distance, attackContext, allowApproach: true));
-
-            if (attackPreparation.Attack != null)
-                return GetApproachIntent(perception);
-            if (exchange.Step == EnemyExchangeStep.Observe)
-                return canStrafeWhileWaiting ? EnemyIntent.Strafe(perception.TargetPosition) : EnemyIntent.Hold();
-        }
-
-        if (!IsAttackReady && TacticalMode == EnemyTacticalMode.Engage)
-        {
-            if (!canStrafeWhileWaiting)
-                return EnemyIntent.Hold();
-            BeginObservation(perception.TargetPosition);
-            return combatStep == CombatStep.Space
-                ? EnemyIntent.Space(perception.TargetPosition)
-                : EnemyIntent.Strafe(perception.TargetPosition);
-        }
-
-        //추격
-        if (TacticalMode == EnemyTacticalMode.Chase)
-            return EnemyIntent.Chase(perception.TargetPosition);
-
+        EnemyAttackData attack = ChooseAttack(gap, attackSituation, out float approachGap);
+        if (attack != null)
+            return CommitAttack(attack);
+        if (canMove && approachGap > 0f)
+            return EnemyIntent.Chase(playerInfo.LastPosition, approachGap);
         return EnemyIntent.Hold();
     }
 
-    //============ 거리별 전술 모드 ============
+    //============ 반격 ============
 
-    /// <summary>
-    /// 거리에 따라 전투 모드 전환
-    /// </summary>
-    private void UpdateTacticalModeByDistance(float distance)
+    /// <summary>패링 후 반격 하나를 예약하고, 시작할 때까지 그 기술의 사거리가 유지된 경우에만 실행한다.</summary>
+    private EnemyIntent SelectCounterIntent(in EnemySenseInfo playerInfo)
     {
-        if (TacticalMode == EnemyTacticalMode.Idle)
+        if (IsWaitingToChooseCounter)
         {
-            SetTacticalMode(distance <= data.combatRange ? EnemyTacticalMode.Engage : EnemyTacticalMode.Chase);
-            return;
+            CombatSettings settings = CombatSettings.Current;
+            if (Time.time < parryTime + settings.EnemyParryReactionDuration)
+                return EnemyIntent.Hold();
+
+            float hitTime = parryTime + settings.PlayerParriedRecoveryDuration + settings.CounterDefenseMargin;
+            parryTime = float.NegativeInfinity;
+            EnemyAttackData attack = ChooseAttack(playerInfo.Gap, EnemyAttackSituation.Counter, out _);
+            if (attack == null)
+                return EnemyIntent.Hold();
+
+            // 플레이어의 반동 복귀에 맞춰 첫 타격이 오도록 시작을 늦춘다.
+            pendingCounter = attack;
+            counterHitTime = hitTime;
+            counterExpiresAt = Time.time + data.Timeout;
+            nextAttackTime = Mathf.Max(Time.time, hitTime - attack.GetStartupTime());
         }
 
-        if (TacticalMode == EnemyTacticalMode.Chase && distance <= data.combatRange)
+        EnemyAttackData counter = pendingCounter;
+        if (Time.time >= counterExpiresAt || !IsInStartRange(counter, playerInfo.Gap)
+            || (counter.IsRetreat && !CanRetreat(counter, playerInfo.Gap)))
         {
-            SetTacticalMode(EnemyTacticalMode.Engage);
-            return;
+            // 기회를 놓쳤다면 다른 반격으로 바꾸지 않기
+            nextAttackTime = Mathf.Max(nextAttackTime, counterHitTime);
+            pendingCounter = null;
+            return EnemyIntent.Hold();
         }
-
-        if (TacticalMode == EnemyTacticalMode.Engage && distance > data.combatRange * data.combatExitRangeMultiplier)
-        {
-            SetTacticalMode(EnemyTacticalMode.Chase);
-        }
+        return IsAttackReady ? CommitAttack(counter) : EnemyIntent.Hold();
     }
 
-    /// <summary>
-    /// 전투 모드 설정
-    /// </summary>
-    private void SetTacticalMode(EnemyTacticalMode nextMode)
-    {
-        if (TacticalMode == nextMode)
-            return;
-
-        TacticalMode = nextMode;
-        if (combatStep == CombatStep.Engage && attackPreparation.Attack == null && !exchange.HasPlan)
-            ResetActionTimer();
-    }
+    /// <summary>상대 검을 튕긴 시각을 기록해 패링 반응이 끝난 뒤 반격을 고르게 한다.</summary>
+    public void QueueCounter() => parryTime = Time.time;
 
     //============ 방어 판단과 기록 ============
 
-    /// <summary>
-    /// 방어의도를 가져오기
-    /// </summary>
-    private bool GetDefenseIntent(out EnemyIntent intent)
+    private void ClearCounter()
     {
-        intent = default;
-
-        bool isCommittedResponse = attackPreparation.Attack != null && Time.time < attackPreparation.Deadline
-            && (attackContext is EnemyAttackContext.AfterDeflectApproach or EnemyAttackContext.AfterDeflectFollowup
-                || UsesAttackPolicy && attackContext == EnemyAttackContext.AfterDeflect);
-        if (Time.time < responseOpportunityEndTime || isCommittedResponse)
-        {
-            hasPendingDefense = false;
-            return false;
-        }
-
-        if (!attackObserver.IsPlayerAttacking)
-        {
-            hasPendingDefense = false;
-            return false;
-        }
-
-        if (!attackObserver.IsAttackInRange())
-            return false;
-
-        int version = attackObserver.curAttackVersion;
-        if (version != lastAttackVersion)
-        {
-            pendingDefense = GetDefenseDecision(version);
-            pendingDefenseTime = Mathf.Max(attackObserver.DefenseStartTime,
-                Mathf.Max(
-                    DefenseDecisionReadyTime,
-                    attackObserver.AttackStartedTime + Mathf.Max(0f, data.defenseReactionTime)));
-            hasPendingDefense = pendingDefense != DefenseType.None;
-        }
-
-        if (!hasPendingDefense)
-            return false;
-
-        if (Time.time < pendingDefenseTime)
-        {
-            intent = EnemyIntent.Hold();
-            return true;
-        }
-
-        hasPendingDefense = false;
-        intent = EnemyIntent.Guard(pendingDefense);
-        return true;
+        pendingCounter = null;
+        parryTime = float.NegativeInfinity;
     }
 
-    /// <summary>
-    /// 같은 AttackVersion에는 항상 같은 결정
-    /// </summary>
-    public DefenseType GetDefenseDecision(int attackVersion)
+    /// <summary>적의 가드, 패링 결과를 기록</summary>
+    public void RecordDefenseResult(DefenseType defense)
     {
-        UpdateGuardTarget();
-        if (attackVersion == lastAttackVersion)
-            return pendingDefense;
-
-        lastAttackVersion = attackVersion;
-        DefenseDecisionReadyTime = UsesAttackPolicy ? Mathf.Max(Time.time, nextDefenseDecisionTime) : Time.time;
-        nextDefenseDecisionTime = DefenseDecisionReadyTime + (UsesAttackPolicy
-            ? data.attackPolicy.defenseDecisionInterval
-            : 0f);
-        pendingDefense = RollDefenseType();
-        return pendingDefense;
+        ClearCounter();
+        Defense.RecordDefenseResult(defense);
+        attackSituation = defense == DefenseType.Guard ? EnemyAttackSituation.AfterGuard : EnemyAttackSituation.Normal;
     }
 
-    /// <summary>
-    /// 공격 하나에 대한 방어 결과를 확률적으로 판정
-    /// </summary>
-    private DefenseType RollDefenseType()
+    /// <summary>길을 찾지 못하면 다음 추격까지 잠시 대기</summary>
+    public void FailChase()
     {
-        if (Time.time >= lastGuardTime + CombatSettings.Current.EnemyGuardPressureMemoryDuration)
-            ResetGuardPressure();
-
-        float totalDefenseChance = data.parryChance + data.blockChance;
-        // 패링만 제한하고, 나머지 방어 확률은 일반 가드에 남긴다.
-        float parryCap = Mathf.Min(totalDefenseChance, MaxParryChance);
-        float parryChance = Mathf.Min(
-            parryCap,
-            data.parryChance + recentGuardCount * data.guardPressureParryIncrement);
-        int roll = Random.Range(1, 101);
-
-        if (roll <= parryChance * 100f)
-            return DefenseType.Parry;
-
-        if (roll <= totalDefenseChance * 100f)
-            return DefenseType.NormalGuard;
-
-        return DefenseType.None;
+        ResetCombat();
+        chaseRetryTime = Time.time + data.chaseRetryDelay;
     }
 
-    public void RecordDefenseResult(DefenseType defense, float contactSide = 0f)
-    {
-        exchange.Reset();
-        UpdateGuardTarget();
-        if (UsesAttackPolicy)
-        {
-            // 이 프로젝트의 접촉 좌우를 원본 이벤트 쌍에 대응합니다. 원본 TAE 이벤트와 동일하다는 뜻은 아닙니다.
-            referenceInput.Event = defense == DefenseType.Parry ? contactSide > 0f ? 200211 : 200210
-                : defense == DefenseType.NormalGuard ? contactSide > 0f ? 200216 : 200215 : 0;
-            if (defense == DefenseType.None)
-                referenceInput.ResetExchange();
-        }
-        isReboundSelection = false;
-        if (defense == DefenseType.NormalGuard)
-        {
-            if (Time.time >= lastGuardTime + CombatSettings.Current.EnemyGuardPressureMemoryDuration)
-                ResetGuardPressure();
-            recentGuardCount++;
-            lastGuardTime = Time.time;
-        }
-        else
-            ResetGuardPressure();
-
-        CancelCounter();
-        SetApproachAttack(null);
-        attackContext = defense == DefenseType.NormalGuard ? EnemyAttackContext.AfterGuard : EnemyAttackContext.Neutral;
-    }
-
-    private void UpdateGuardTarget()
-    {
-        if (guardTarget == Player.Instance)
-            return;
-
-        guardTarget = Player.Instance;
-        lastWhiffVersion = -1;
-        lastWhiffPunishTime = float.NegativeInfinity;
-        isReboundSelection = false;
-        referenceInput.ResetExchange();
-        ResetGuardPressure();
-        lastAttackVersion = -1;
-        hasPendingDefense = false;
-    }
-
-    private void ResetGuardPressure()
-    {
-        recentGuardCount = 0;
-        lastGuardTime = 0f;
-    }
-
-    //============ 반격과 빈틈 대응 ============
-
-    /// <summary>반격을 예약하고 기존 접근 준비와 공방 계획을 정리합니다.</summary>
-    private void ReserveCounter()
-    {
-        counterReserved = true;
-        exchange.Reset();
-        queuedRetreatReentry = null;
-        attackContext = EnemyAttackContext.AfterDeflect;
-        SetApproachAttack(null);
-        combatStep = CombatStep.Engage;
-    }
-
-    /// <summary>반격 예약을 해제하며, 반격 준비 문맥일 때만 접근 공격도 정리합니다.</summary>
-    public void CancelCounter()
-    {
-        counterReserved = false;
-        if (attackContext != EnemyAttackContext.AfterDeflect)
-            return;
-
-        attackContext = EnemyAttackContext.Neutral;
-        SetApproachAttack(null);
-    }
-
-    /// <summary>GuardState가 패링에 성공했을 때 호출. 반격 여부 결정</summary>
-    public void DecideCounterAttack()
-    {
-        CancelCounter();
-        attackContext = EnemyAttackContext.Neutral;
-        SetApproachAttack(null);
-        if (Random.value > data.counterChance)
-        {
-            waitingForPlayerRebound = true;
-            return;
-        }
-
-        waitingForPlayerRebound = false;
-        noCounterPauseEndTime = 0f;
-        ReserveCounter();
-        CombatSettings settings = CombatSettings.Current;
-        counterContactTime = Time.time;
-        if (UsesAttackPolicy)
-        {
-            counterDelayTime = Time.time + data.attackPolicy.parryReactionDuration;
-            return;
-        }
-        float defenseReadyDelay = settings.PlayerParriedRecoveryDuration + settings.CounterDefenseMargin;
-        counterDelayTime = Time.time + Mathf.Max(
-            data.counterDelay,
-            Mathf.Max(settings.ParriedRecoveryDuration, defenseReadyDelay));
-    }
-
-    private EnemyIntent SelectDeflectResponse(in EnemyTargetInfo perception)
-    {
-        EnemyAttackContext contexts = EnemyAttackContext.AfterDeflect
-            | EnemyAttackContext.AfterDeflectApproach
-            | EnemyAttackContext.AfterDeflectFollowup;
-        EnemyAttackData attack = ChooseAttack(
-            perception.Distance,
-            contexts,
-            allowApproach: true,
-            preferInRange: true,
-            allowObservation: false);
-        if (attack == null)
-        {
-            CancelCounter();
-            return EnemyIntent.Strafe(perception.TargetPosition);
-        }
-        // 예약 해제는 문맥과 다음 공격을 정하기 전에 끝냅니다.
-        CancelCounter();
-        attackContext = attack.SupportsContext(EnemyAttackContext.AfterDeflectFollowup)
-            ? EnemyAttackContext.AfterDeflectFollowup
-            : attack.SupportsContext(EnemyAttackContext.AfterDeflectApproach)
-            ? EnemyAttackContext.AfterDeflectApproach
-            : EnemyAttackContext.AfterDeflect;
-        SetApproachAttack(attack);
-        // 원작 전환 시간 이후 준비를 시작하되, 우리 빠른 모션이 상대의 방어 복귀보다 먼저 맞지는 않게 합니다.
-        float defenseReady = counterContactTime + CombatSettings.Current.PlayerParriedRecoveryDuration + CombatSettings.Current.CounterDefenseMargin;
-        policyCounterStartTime = Mathf.Max(Time.time, defenseReady - EstimateAttackStartup(attack));
-        attackTimer = policyCounterStartTime;
-        return Time.time < policyCounterStartTime ? EnemyIntent.Hold() : GetApproachIntent(perception);
-    }
-
-    private bool TryGetWhiffIntent(in EnemyTargetInfo perception, out EnemyIntent intent)
-    {
-        intent = default;
-        if (data.whiffPunishChance <= 0f || NeedsPostureRecovery
-            || Time.time < lastWhiffPunishTime + data.whiffPunishCooldown
-            || attackObserver.curAttackVersion == lastWhiffVersion
-            || !attackObserver.TryGetWhiffOpportunity(out float elapsed, out float remaining)
-            || elapsed < data.whiffReactionTime)
-            return false;
-
-        // 같은 헛공격을 매 프레임 다시 추첨하지 않습니다. 다음 공격에는 새 판단을 합니다.
-        lastWhiffVersion = attackObserver.curAttackVersion;
-        if (Random.value > data.whiffPunishChance)
-            return false;
-
-        EnemyAttackData attack = ChooseWhiffAttack(perception.Distance, remaining);
-        if (attack == null)
-            return false;
-
-        lastWhiffPunishTime = Time.time;
-        exchange.Reset();
-        hasPendingDefense = false;
-        intent = BeginAttack(attack);
-        return true;
-    }
 
     //============ 공격 후보와 가중치 선택 ============
 
-    /// <summary>
-    /// 공격하기로 선택
-    /// </summary>
-    private EnemyAttackData ChooseAttack(
-        float distance,
-        EnemyAttackContext context,
-        bool allowApproach = false,
-        bool preferInRange = false,
-        bool allowObservation = true)
+    /// <summary>현재 쓸 공격을 고르기</summary>
+    private EnemyAttackData ChooseAttack(float gap, EnemyAttackSituation situation, out float approachGap)
     {
-        validAttacks.Clear();
-        bool hasInRangeAttack = false;
+        approachGap = 0f;
+        attackCandidates.Clear();
 
+        Player player = Player.Instance;
+        bool isPlayerPostureBroken = player != null && player.Stats.IsPostureBroken;
         foreach (EnemyAttackData attack in data.pattern)
         {
-            if (attack == null || HasMissingAttackAnimation(attack))
+            //사용 불가 패턴들은 제외
+            if (attack == null || !attack.CanStartPattern(situation))
                 continue;
-            if (attack.SelectionWeight <= 0f)
-                continue;
-            if (!SupportsSelectionContext(attack, context))
-                continue;
-            if (failedPreparations.TryGetValue(attack, out float retryTime) && retryTime > Time.time)
-                continue;
-            if (attack == data.retreatAttack && !CanRetreat())
-                continue;
-            bool canApproach = allowApproach
-                && attack.MaxDistance >= data.minimumApproachDistance
-                && (attack.HasHitWindow
-                || attack.NextComboAttack != null);
-            float distanceError = attack.GetStartDistanceError(distance);
-            canApproach &= distanceError >= -data.maxPreparationRetreatDistance
-                && distanceError <= data.chaseSpeed * data.attackPreparationTimeout;
-            bool isInStartRange = IsInAttackStartRange(attack, distance);
-            if (!isInStartRange && !canApproach)
+            //플레이어의 체간이 무너졌으면 후퇴하지 않음
+            if (isPlayerPostureBroken && attack.IsRetreat)
                 continue;
 
-            validAttacks.Add(attack);
-            hasInRangeAttack |= isInStartRange;
-        }
-
-        if (preferInRange && hasInRangeAttack)
-        {
-            for (int i = validAttacks.Count - 1; i >= 0; i--)
+            //지금 거리에서 못 쓰는 공격은 제외
+            if (!IsInStartRange(attack, gap))
             {
-                if (IsInAttackStartRange(validAttacks[i], distance))
-                    continue;
-
-                validAttacks.RemoveAt(i);
+                if (gap > attack.StartMaxDistance && !attack.IsRetreat)
+                    approachGap = Mathf.Max(approachGap, attack.defaultStartDistance);
+                continue;
             }
-        }
 
-        return PickReferenceAttack(distance, allowObservation);
-    }
-
-    private bool SupportsSelectionContext(EnemyAttackData attack, EnemyAttackContext context) => attack.SupportsContext(context)
-        || UsesAttackPolicy && isReboundSelection && context == EnemyAttackContext.Neutral
-            && attack.SupportsContext(EnemyAttackContext.AfterDeflect);
-
-    private EnemyAttackData ChooseWhiffAttack(float distance, float remaining)
-    {
-        validAttacks.Clear();
-        foreach (EnemyAttackData attack in data.pattern)
-        {
-            if (attack == null || HasMissingAttackAnimation(attack) || !attack.HasHitWindow || attack.SelectionWeight <= 0f
-                || attack.PatternRole is not (EnemyAttackRole.Single or EnemyAttackRole.Counter or EnemyAttackRole.Rush)
-                || !attack.IsInStartRange(distance)
-                || !(attack.SupportsContext(EnemyAttackContext.Neutral)
-                    || attack.PatternRole == EnemyAttackRole.Counter && attack.SupportsContext(EnemyAttackContext.AfterDeflect))
-                || coolTimes.TryGetValue(attack, out float cooldown) && cooldown > Time.time
-                || failedPreparations.TryGetValue(attack, out float retryTime) && retryTime > Time.time
-                || EstimateAttackStartup(attack) + data.whiffStartupMargin > remaining)
+            //후퇴할 공간이나 시간이 부족하면 제외
+            if (attack.IsRetreat && !CanRetreat(attack, gap))
                 continue;
 
-            validAttacks.Add(attack);
+            AddAttackCandidate(attack);
         }
-        return validAttacks.Count > 0 ? PickReferenceAttack(distance, allowObservation: false) : null;
+
+        return PickAttackInCandidate();
     }
 
-    private static float EstimateAttackStartup(EnemyAttackData attack)
+    /// <summary>공격 후보 추가</summary>
+    private void AddAttackCandidate(EnemyAttackData attack)
     {
-        float firstHitFrame = attack.ActiveStartFrame;
-        if (attack.HasSeparateHitWindows)
+        bool repeatsLastMotion = IsLastMotion(attack);
+        //직전 모션과 다른 후보가 나오면 그쪽 후보만 남김
+        if (attackCandidates.Count > 0 && IsLastMotion(attackCandidates[0]) != repeatsLastMotion)
         {
-            firstHitFrame = float.PositiveInfinity;
-            foreach (AttackHitWindow window in attack.hitWindows)
-            {
-                if (window == null)
-                    continue;
-                float start = Mathf.Max(attack.ActiveStartFrame, window.startFrame);
-                if (start < Mathf.Min(window.endFrame, attack.RecoveryStartFrame))
-                    firstHitFrame = Mathf.Min(firstHitFrame, start);
-            }
-            if (float.IsPositiveInfinity(firstHitFrame))
-                return firstHitFrame;
+            if (repeatsLastMotion)
+                return;
+
+            attackCandidates.Clear();
         }
-        float slowestSpeed = float.PositiveInfinity;
-        for (int i = 0; i <= 8; i++)
-            slowestSpeed = Mathf.Min(
-                slowestSpeed,
-                attack.GetPlaybackSpeed(firstHitFrame * i / (8f * Mathf.Max(1f, attack.totalFrames))));
-        return firstHitFrame / (attack.FramesPerSecond * slowestSpeed);
+        attackCandidates.Add(attack);
     }
 
-    private static bool IsGapClosingAttack(EnemyAttackData attack) => attack.PatternRole is EnemyAttackRole.Rush
-        or EnemyAttackRole.Approach;
-
-    private static bool IsPressureAttack(EnemyAttackData attack) => attack.PatternRole != EnemyAttackRole.Retreat
-        && (attack.HasHitWindow || attack.NextComboAttack != null);
-
-    private EnemyAttackData PickReferenceAttack(float distance, bool allowObservation)
+    /// <summary>남은 후보에서 가중치로 하나만 뽑음</summary>
+    private EnemyAttackData PickAttackInCandidate()
     {
-        if (!UsesAttackPolicy)
+        if (attackCandidates.Count == 0)
             return null;
 
-        float scale = Mathf.Max(0.1f, data.policyDistanceScale);
-        referenceInput.Distance = distance / scale;
-        referenceInput.HealthRatio = stats.CurrentHp / Mathf.Max(1f, stats.MaxHp);
-        referenceInput.Lives = Mathf.Max(1, stats.CurrentLife);
-        referenceInput.NeutralPhaseSpecialWeight = Mathf.Max(0, data.neutralPhaseSpecialWeight);
-        referenceInput.Now = Time.time;
-        referenceInput.ActionTimes = policyActionTimes;
-        Vector3 direction = Player.Instance != null
-            ? Player.Instance.transform.position - transform.position
-            : transform.forward;
-        direction.y = 0f;
-        referenceInput.TargetAngle = Vector3.SignedAngle(transform.forward, direction, Vector3.up);
-        referenceInput.SpaceQuery ??= QueryReferenceSpace;
-        referenceInput.BeginSpaceQueries();
+        float totalWeight = 0f;
+        foreach (EnemyAttackData attack in attackCandidates)
+            totalWeight += attack.SelectionWeight;
 
-        LastReferenceChoice = EnemyReferenceDecision.Choose(referenceInput, referenceWeights, ReferenceRoll);
-        // 접촉 하나를 여러 프레임에 걸쳐 다시 세지 않습니다.
-        referenceInput.Event = 0;
-        selectedReferenceAttack = null;
-        selectedReferenceBinding = data.attackPolicy.FindBinding(LastReferenceChoice);
-        LastReferenceMapping = EnemyReferenceMapping.None;
-        LastReferenceAdaptation = selectedReferenceBinding?.adaptation;
-        if (!LastReferenceChoice.IsValid)
-            return null;
-
-        if (selectedReferenceBinding?.execution == EnemyReferenceExecution.Observe
-            && allowObservation
-            && UsesExchange
-            && !hasChosenObservation)
+        float roll = UnityEngine.Random.Range(0f, totalWeight);
+        foreach (EnemyAttackData attack in attackCandidates)
         {
-            LastReferenceMapping = EnemyReferenceMapping.Observation;
-            hasChosenObservation = true;
-            EnemyAttackPolicy policy = data.attackPolicy;
-            exchange.BeginObservation(
-                distance,
-                Time.time,
-                Random.Range(Mathf.Min(policy.minimumObservationTime, policy.maximumObservationTime),
-                Mathf.Max(policy.minimumObservationTime, policy.maximumObservationTime)));
-            selectedReferenceBinding = null;
-            return null;
-        }
-
-        EnemyAttackData selected = PickReferenceRole(selectedReferenceBinding?.role ?? EnemyAttackRole.None,
-            selectedReferenceBinding?.alternativeRole ?? EnemyAttackRole.None);
-        bool substitute = selectedReferenceBinding == null
-            || selectedReferenceBinding.execution != EnemyReferenceExecution.Pattern;
-        if (selected == null || selectedReferenceBinding?.execution == EnemyReferenceExecution.Observe)
-        {
-            // 없는 활/번개/턴 동작과 준비 불가능한 기술은 원본 추첨을 다시 하지 않고 실행만 대체합니다.
-            selected = PickReferenceFallback(distance);
-            substitute = true;
-            LastReferenceAdaptation = selectedReferenceBinding?.execution == EnemyReferenceExecution.Observe
-                ? "Immediate response or repeated observation; existing pressure motion"
-                : string.IsNullOrEmpty(LastReferenceAdaptation)
-                ? "No available counterpart in this context or distance"
-                : LastReferenceAdaptation;
-        }
-        LastReferenceMapping = selected == null ? EnemyReferenceMapping.Unavailable
-            : substitute ? EnemyReferenceMapping.Substitute : EnemyReferenceMapping.Pattern;
-        if (selected != null && IsPressureAttack(selected) && HasReachedMotionRepeatLimit(selected))
-        {
-            EnemyAttackData replacement = PickReferenceRole(selectedReferenceBinding?.role ?? EnemyAttackRole.None,
-                selectedReferenceBinding?.alternativeRole ?? EnemyAttackRole.None, selected);
-            if (!CanReplaceReferenceAttack(selected, replacement, distance))
-                replacement = PickReferenceFallback(distance, selected);
-            if (CanReplaceReferenceAttack(selected, replacement, distance))
-            {
-                selected = replacement;
-                LastReferenceMapping = EnemyReferenceMapping.Substitute;
-                LastReferenceAdaptation = string.IsNullOrEmpty(LastReferenceAdaptation)
-                    ? "Played motion repeat limit; available alternative attack"
-                    : LastReferenceAdaptation + "; played motion repeat limit";
-            }
-        }
-        if (selected != null && CanStartReferenceInPlace(selected, distance))
-        {
-            // 실측 타격권에 이미 들어온 일반 공격은 기존 근접 대체 기준으로 제자리에서 시작합니다.
-            attackPreparation.MarkCloseRangeFallback(selected);
-            LastReferenceAdaptation = string.IsNullOrEmpty(LastReferenceAdaptation)
-                ? "Measured close contact; preferred start-distance preparation skipped"
-                : LastReferenceAdaptation + "; measured close contact";
-        }
-        if (selected == null)
-            attackTimer = Time.time + Mathf.Max(0.1f, data.minActionDelay);
-        selectedReferenceAttack = selected;
-        return selected;
-    }
-
-    private static int ReferenceRoll(int minimum, int maximum) => Random.Range(minimum, maximum + 1);
-
-    private bool QueryReferenceSpace(float angle, float distance) => motor != null
-        && motor.HasDecisionSpace(angle, distance * Mathf.Max(0.1f, data.policyDistanceScale));
-
-    private bool IsInAttackStartRange(EnemyAttackData attack, float distance) => attack.IsInStartRange(distance)
-        || CanStartReferenceInPlace(attack, distance);
-
-    private bool CanStartReferenceInPlace(EnemyAttackData attack, float distance) => UsesAttackPolicy
-        && distance <= data.closePressureDistance && attack.HasHitWindow && attack.Type == AttackType.Normal
-        && attack.PatternRole is EnemyAttackRole.Single or EnemyAttackRole.Combo or EnemyAttackRole.Delayed
-        && distance < attack.StartMinDistance && distance <= attack.StartMaxDistance
-        && combatDistance.CanHitAtDistance(attack, distance);
-
-    private EnemyAttackData PickReferenceRole(
-        EnemyAttackRole role,
-        EnemyAttackRole alternative,
-        EnemyAttackData avoidMotion = null)
-    {
-        float total = 0f;
-        referenceCandidates.Clear();
-        for (int i = 0; i < validAttacks.Count; i++)
-        {
-            EnemyAttackData attack = validAttacks[i];
-            float weight = 0f;
-            if (attack.PatternRole != EnemyAttackRole.None && (attack.PatternRole == role || attack.PatternRole == alternative)
-                && !HasSameAttackMotion(attack, avoidMotion))
-            {
-                weight = GetReferenceMotionWeight(attack);
-                referenceCandidates.Add((i, weight));
-            }
-            total += weight;
-        }
-        if (total <= 0f)
-            return null;
-        return PickReferenceCandidate(total);
-    }
-
-    private EnemyAttackData PickReferenceCandidate(float totalWeight)
-    {
-        float roll = Random.Range(0f, totalWeight);
-        EnemyAttackData last = null;
-        foreach (var candidate in referenceCandidates)
-        {
-            last = validAttacks[candidate.AttackIndex];
-            roll -= candidate.Weight;
+            roll -= attack.SelectionWeight;
             if (roll <= 0f)
-                return last;
-        }
-        return last;
-    }
-
-    private static bool HasSameAttackMotion(EnemyAttackData first, EnemyAttackData second) =>
-        EnemyPatternHistory.HasSameMotion(first, second);
-
-    private bool HasReachedMotionRepeatLimit(EnemyAttackData attack) => data.avoidRepeatedPatterns
-        && HasSameAttackMotion(attack, LastStartedPattern) && patternHistory.ConsecutiveMotionUses >= Mathf.Max(
-            1,
-            data.maximumConsecutivePatternUses);
-
-    private bool CanReplaceReferenceAttack(EnemyAttackData selected, EnemyAttackData replacement, float distance) => replacement != null
-        && (!IsInAttackStartRange(selected, distance) || IsInAttackStartRange(replacement, distance))
-        && (distance < data.distantAttackDistance || !IsGapClosingAttack(selected) || IsGapClosingAttack(replacement));
-
-    private float GetReferenceMotionWeight(EnemyAttackData attack)
-    {
-        float weight = attack.SelectionWeight;
-        if (!data.avoidRepeatedPatterns)
-            return weight;
-        if (HasSameAttackMotion(attack, LastStartedPattern))
-            weight *= Mathf.Clamp(data.repeatedPatternWeight, 0.01f, 1f);
-        weight = patternHistory.ApplyRecentMotionWeight(weight, attack, data.recentPatternWeight);
-        return weight;
-    }
-
-    private float GetReferenceFallbackScore(EnemyAttackData attack, float distance)
-    {
-        float score = Mathf.Abs(attack.GetStartDistanceError(distance));
-        if (!IsInAttackStartRange(attack, distance))
-            score += 100f;
-        if (distance >= data.distantAttackDistance && !IsGapClosingAttack(attack))
-            score += 10f;
-        return score;
-    }
-
-    private EnemyAttackData PickReferenceFallback(float distance, EnemyAttackData avoidMotion = null)
-    {
-        float bestScore = float.PositiveInfinity;
-        referenceFallbackScores.Clear();
-        referenceCandidates.Clear();
-        foreach (EnemyAttackData attack in validAttacks)
-        {
-            float score = IsPressureAttack(attack) && !HasSameAttackMotion(attack, avoidMotion)
-                ? GetReferenceFallbackScore(attack, distance) : float.PositiveInfinity;
-            referenceFallbackScores.Add(score);
-            bestScore = Mathf.Min(bestScore, score);
-        }
-        if (float.IsPositiveInfinity(bestScore))
-            return null;
-        float total = 0f;
-        for (int i = 0; i < validAttacks.Count; i++)
-        {
-            float weight = 0f;
-            if (referenceFallbackScores[i] <= bestScore + data.distanceTolerance)
-            {
-                weight = GetReferenceMotionWeight(validAttacks[i]);
-                referenceCandidates.Add((i, weight));
-            }
-            total += weight;
-        }
-        return PickReferenceCandidate(total);
-    }
-
-    private void RecordReferenceAttackStarted(EnemyAttackData attack)
-    {
-        if (!UsesAttackPolicy || attack != selectedReferenceAttack || selectedReferenceBinding == null)
-            return;
-        EnemyAttackPolicy.ReferenceBinding binding = selectedReferenceBinding;
-        if (binding.historyKey > 0)
-            policyActionTimes[binding.historyKey] = Time.time;
-        // 실행한 대응 모션만 원본 상태 이력에 반영합니다. 활/번개 대체 동작은 해당 원본 상태를 위조하지 않습니다.
-        if (LastReferenceMapping == EnemyReferenceMapping.Pattern)
-        {
-            if (binding.scope == EnemyReferenceScope.Exchange)
-            {
-                if (binding.action == 1)
-                    referenceInput.Numbers[3] = 1;
-                else if (binding.action == 4)
-                    referenceInput.Numbers[3] = 0;
-                else if (binding.action == 45)
-                    referenceInput.Numbers[0] = 0;
-                if (binding.action == 38)
-                    referenceInput.Numbers[4] = 1;
-            }
-            else
-            {
-                if (binding.action == 3)
-                    referenceInput.Timers[0] = Time.time + 7f;
-                if (binding.action == 6)
-                    referenceInput.Timers[0] = Time.time + 5f;
-                if (binding.action == 10)
-                    referenceInput.Timers[3] = Time.time + 10f;
-            }
-            bool retreat = binding.scope == EnemyReferenceScope.Neutral && binding.action == 24
-                || binding.scope == EnemyReferenceScope.Exchange && binding.action is 2 or 43 or 44;
-            if (retreat)
-            {
-                referenceInput.Numbers[2] = 1;
-                referenceRetreatInProgress = binding.action is 2 or 24;
-            }
-        }
-        selectedReferenceAttack = null;
-        selectedReferenceBinding = null;
-    }
-
-    //============ 공격 준비와 거리 접근 ============
-
-    private void SetApproachAttack(EnemyAttackData attack) =>
-        attackPreparation.SetAttack(attack, Time.time, data.attackPreparationTimeout);
-
-    private float GetApproachTargetDistance(EnemyAttackData attack) => Mathf.Clamp(
-        Mathf.Max(data.minimumApproachDistance, attack.PreferredStartDistance),
-        attack.StartMinDistance,
-        attack.StartMaxDistance);
-
-    private EnemyIntent GetApproachIntent(in EnemyTargetInfo perception)
-    {
-        if (Time.time >= attackPreparation.Deadline || attackPreparation.Attack == data.retreatAttack && !CanRetreat())
-            return RetryApproach(perception);
-
-        if (attackPreparation.Attack.IsInStartRange(perception.Distance)
-            || attackPreparation.Attack == attackPreparation.CloseRangeFallback
-            && perception.Distance <= data.closePressureDistance
-                && perception.Distance <= attackPreparation.Attack.StartMaxDistance
-            && combatDistance.CanHitAtDistance(
-                    attackPreparation.Attack,
-                    perception.Distance))
-            return BeginAttack(attackPreparation.Attack);
-
-        float distanceError = attackPreparation.Attack.GetStartDistanceError(perception.Distance);
-        attackPreparation.UpdateProgress(distanceError, Time.time, data.distanceTolerance);
-
-        if (attackPreparation.HasStalled(Time.time, data.approachRetryDelay))
-            return RetryApproach(perception);
-
-        if (perception.Distance < attackPreparation.Attack.StartMinDistance)
-        {
-            if (TryPrepareRetreat(perception.Distance))
-                return EnemyIntent.Attack(data.retreatAttack);
-            return EnemyIntent.Space(perception.TargetPosition);
+                return attack;
         }
 
-        return EnemyIntent.Chase(perception.TargetPosition);
+        return attackCandidates[attackCandidates.Count - 1];
     }
 
-    private EnemyIntent RetryApproach(in EnemyTargetInfo perception)
+    /// <summary>데이터가 달라도 같은 애니메이션을 쓰면 직전 모션으로 봄</summary>
+    private bool IsLastMotion(EnemyAttackData attack)
     {
-        if (attackPreparation.Attack != null)
-            failedPreparations[attackPreparation.Attack] = Time.time + data.failedPreparationRetryDelay;
-        SetApproachAttack(null);
-        if (perception.HasTarget && perception.CanSeeTarget)
-        {
-            SetApproachAttack(ChoosePreparationFallback(perception.Distance));
-            if (attackPreparation.Attack != null)
-                return BeginAttack(attackPreparation.Attack);
-            BeginObservation(perception.TargetPosition);
-        }
-        CancelCounter();
-        attackContext = EnemyAttackContext.Neutral;
-        ResetActionTimer();
-        return EnemyIntent.Hold();
-    }
-
-    private EnemyAttackData ChoosePreparationFallback(float distance)
-    {
-        EnemyAttackData attack = ChooseAttack(
-            distance,
-            attackContext,
-            preferInRange: true,
-            allowObservation: false);
-        if (attack == null
-            && (attackContext == EnemyAttackContext.AfterDeflectFollowup
-            || attackContext == EnemyAttackContext.AfterDeflectApproach))
-        {
-            attackContext = EnemyAttackContext.Neutral;
-            attack = ChooseAttack(distance, attackContext, preferInRange: true, allowObservation: false);
-        }
-        return attack != null ? attack : ChooseCloseRangeFallback(distance);
-    }
-
-    private EnemyAttackData ChooseCloseRangeFallback(float distance)
-    {
-        if (distance > data.closePressureDistance
-            || attackContext is not (EnemyAttackContext.Neutral
-            or EnemyAttackContext.AfterGuard))
-            return null;
-
-        validAttacks.Clear();
-        foreach (EnemyAttackData attack in data.pattern)
-        {
-            if (attack == null || !attack.HasHitWindow || attack.Type != AttackType.Normal
-                || attack.PatternRole is not (EnemyAttackRole.Single
-                    or EnemyAttackRole.Combo
-                    or EnemyAttackRole.Delayed)
-                || attack.SelectionWeight <= 0f || !attack.SupportsContext(attackContext)
-                || HasMissingAttackAnimation(attack)
-                || distance >= attack.StartMinDistance || distance > attack.StartMaxDistance
-                || !combatDistance.CanHitAtDistance(attack, distance))
-                continue;
-            // 준비 거리 확보에 실패했어도, 실측 타격권 안에 있는 일반 공격은 제자리에서 시작할 수 있습니다.
-            validAttacks.Add(attack);
-        }
-        if (validAttacks.Count == 0)
-            return null;
-        if (validAttacks.Exists(attack => attack.PatternRole == EnemyAttackRole.Single))
-            validAttacks.RemoveAll(attack => attack.PatternRole != EnemyAttackRole.Single);
-        attackPreparation.MarkCloseRangeFallback(PickReferenceAttack(distance, allowObservation: false));
-        return attackPreparation.CloseRangeFallback;
-    }
-
-    public void RecordChaseFailure(Vector3 targetPosition)
-    {
-        ResetCombatContext();
-        failedNavigationTarget = targetPosition;
-        navigationRetryTime = Time.time + Mathf.Max(0.1f, data.failedPreparationRetryDelay);
-        ResetActionTimer();
-    }
-
-    //============ 후퇴 준비와 재진입 ============
-
-    private bool TryPrepareRetreat(float distance)
-    {
-        EnemyAttackData retreat = data.retreatAttack;
-        if (IsPreparingRetreat || HasReservedCounter || retreat == null || HasMissingAttackAnimation(retreat) || retreat == attackPreparation.Attack
-            || retreat.HasHitWindow || retreat.RetreatDistance <= 0f || retreat.RetreatMotionDistance <= 0f
-            || !retreat.SupportsContext(attackContext)
-            || coolTimes.TryGetValue(retreat, out float cooldown) && cooldown > Time.time)
+        if (lastPattern == null)
             return false;
 
-        float retreatDistance = motor.GetAvailableRetreatDistance(Mathf.Min(
-            retreat.RetreatDistance,
-            GetApproachTargetDistance(attackPreparation.Attack) - distance));
-        if (retreatDistance < data.minimumRetreatJumpDistance
-            || !attackPreparation.Attack.IsInStartRange(distance + retreatDistance))
-            return false;
+        if (attack.animationClip != null && lastPattern.animationClip != null)
+            return attack.animationClip == lastPattern.animationClip;
 
-        attackPreparation.PrepareRetreat(retreatDistance);
-        coolTimes[retreat] = Time.time + retreat.Cooldown;
-        return true;
+        return attack.AnimationHash == lastPattern.AnimationHash;
     }
 
-    private bool CanRetreat() => data.retreatAttack != null && data.retreatAttack.RetreatMotionDistance > 0f
-        && !HasMissingAttackAnimation(data.retreatAttack)
-        && motor.GetAvailableRetreatDistance(data.retreatAttack.RetreatDistance) >= data.minimumRetreatJumpDistance;
+    //============ 후퇴 조건 ============
 
-    public EnemyAttackData GetPreparedRetreatAttack(EnemyAttackData retreat) => IsPreparingRetreat
-        && retreat == data.retreatAttack
-        ? attackPreparation.Attack
-        : null;
+    /// <summary>뒤로 뛸 동작과 이동할 공간이 있는지 확인</summary>
+    private bool CanRetreat(EnemyAttackData retreat, float playerGap) =>
+        Time.time >= nextBackstepTime && motor.GetRetreatDistanceRatio(playerGap, retreat.RetreatMotionDistance) >= 1f;
 
-    public float GetRetreatDistance(EnemyAttackData retreat) => IsPreparingRetreat
-        && retreat == data.retreatAttack
-        ? attackPreparation.RetreatDistance
-        : retreat.RetreatDistance;
+    /// <summary>공격 시작 범위에 있는지 확인</summary>
+    private bool IsInStartRange(EnemyAttackData attack, float gap) =>
+        attack.IsInStartRange(gap) || CanStartInPlace(attack, gap);
 
-    public bool CanStartPreparedAttack(EnemyAttackData attack) =>
-        attackPreparation.CanStartAfterRetreat(attack, Time.time);
-
-    public void BeginPreparedAttack(EnemyAttackData attack)
-    {
-        if (IsPreparingRetreat)
-            BeginAttack(attack);
-    }
-
-    public bool TryQueueRetreatReentry(EnemyAttackData retreat, EnemyAttackData reentry, in EnemyTargetInfo perception)
-    {
-        if (IsPreparingRetreat || retreat != data.retreatAttack || retreat.RetreatObservationDuration <= 0f
-            || reentry == null || !perception.HasTarget || !perception.CanSeeTarget)
-            return false;
-        queuedRetreatReentry = reentry;
-        retreatObservationDuration = Random.Range(retreat.RetreatObservationDuration,
-            Mathf.Max(retreat.RetreatObservationDuration, retreat.RetreatObservationMaximumDuration));
-        return true;
-    }
+    /// <summary>최소 거리보다 가까워도 근접 압박 범위 안에서 평타를 시작할 수 있는지 확인</summary>
+    private bool CanStartInPlace(EnemyAttackData attack, float gap) =>
+        gap <= data.CloseCombatDistance && gap <= attack.StartMaxDistance
+        && attack.HasHitWindow && attack.Type == AttackType.Normal
+        && attack.PatternType is EnemyAttackPatternType.Single or EnemyAttackPatternType.Combo or EnemyAttackPatternType.Delayed;
 
     //============ 공격 시작과 접촉 기록 ============
 
-    private EnemyIntent BeginAttack(EnemyAttackData attack)
+    /// <summary>준비한 계획을 정리하고 실행할 공격을 행동 의도로 반환</summary>
+    private EnemyIntent CommitAttack(EnemyAttackData attack)
     {
-        policyCounterStartTime = float.NegativeInfinity;
-        queuedRetreatReentry = null;
-        hasRespondedToCloseRange = false;
-        ResetGuardPressure();
-        combatStep = CombatStep.Engage;
-        coolTimes[attack] = Time.time + attack.Cooldown;
-        IsCounterAttack = HasReservedCounter || attackContext is EnemyAttackContext.AfterDeflectApproach
-            or EnemyAttackContext.AfterDeflectFollowup
-            || UsesAttackPolicy && attackContext == EnemyAttackContext.AfterDeflect;
-        CancelCounter();
-        attackContext = EnemyAttackContext.Neutral;
-        SetApproachAttack(null);
+        IsCounterAttack = pendingCounter != null;
+        ClearCounter();
+        hasRequestedStrafe = false;
+        Defense.ClearGuardCount();
+        attackSituation = EnemyAttackSituation.Normal;
         return EnemyIntent.Attack(attack);
     }
 
-    // 재생에 실패한 공격은 이 적의 후보에서 제외합니다. 재사용 대기 시간과는 별개입니다.
-    internal void RecordMissingAttackAnimation(EnemyAttackData attack) => missingAttackAnimations.Add(attack);
-
-    internal bool HasMissingAttackAnimation(EnemyAttackData attack) => missingAttackAnimations.Contains(attack);
-
-    public void RecordAttackStarted(EnemyAttackData attack)
+    /// <summary>콤보의 첫 모션만 새 공격 패턴으로 기록한다.</summary>
+    public void AttackStart(EnemyAttackData attack, bool startsPattern)
     {
-        responseOpportunityEndTime = float.NegativeInfinity;
-        if (UsesExchange)
-            exchange.BeginAttack();
-        if (attack == null
-            || attack.PatternRole == EnemyAttackRole.None
-            || IsPreparingRetreat
-            && attack == data.retreatAttack)
+        //콤보 후속타는 새 패턴으로 기록하지 않음
+        if (!startsPattern)
+        {
+            IsCounterAttack = false;
+            return;
+        }
+
+        if (attack.PatternType == EnemyAttackPatternType.None)
             return;
 
-        RecordReferenceAttackStarted(attack);
-        hasChosenObservation = false;
-        patternHistory.RecordStarted(attack, data.recentPatternMemory);
-    }
-
-    public int GetExecutedPatternCount(EnemyAttackRole role) => patternHistory.GetExecutedPatternCount(role);
-
-    /// <summary>기존 접촉 판정이 확정된 뒤에만 공방 결과를 기억합니다.</summary>
-    public void RecordAttackContact(EnemyAttackContact contact, float contactSide = 0f)
-    {
-        if (UsesExchange)
-            exchange.RecordContact(contact);
-        if (UsesAttackPolicy && contact == EnemyAttackContact.Deflected)
-            reboundReferenceEvent = contactSide > 0f ? 200201 : 200200;
+        lastPattern = attack;
     }
 
     //============ 공격 종료와 후속 공방 ============
 
-    /// <summary>마지막 회수와 상대의 실제 회복 시간에 맞춰 공격권을 돌려줍니다.</summary>
-    public void BeginAttackRecovery(
-        EnemyAttackData attack,
-        int attackCount,
-        EnemyAttackContact contact,
-        float recoveryStartTime,
-        float lastContactTime)
+    /// <summary>공격 종료 결과를 기록하고 다음 교전을 준비</summary>
+    public void FinishAttack(bool completed)
     {
-        responseOpportunityEndTime = float.NegativeInfinity;
-        if (attack == null || !attack.HasHitWindow)
-            return;
-
-        EnemyAttackEndResponse response = attack.GetEndResponse(contact);
-        if (response != EnemyAttackEndResponse.Automatic)
-        {
-            if (response == EnemyAttackEndResponse.Yield)
-            {
-                responseOpportunityEndTime = recoveryStartTime + Mathf.Max(0f, attack.ResponseOpportunityDuration);
-                hasPendingDefense = false;
-                lastAttackVersion = -1;
-            }
-            return;
-        }
-
-        bool defendedLargeFinish = contact is EnemyAttackContact.Guarded or EnemyAttackContact.Deflected
-            && (attack.ImpactLevel == KnockBackLevel.Heavy || attack.Type != AttackType.Normal
-                || attackCount >= LongComboHitCount || attack.Followup == EnemyAttackFollowup.Recover);
-        if (contact != EnemyAttackContact.Miss && !defendedLargeFinish)
-            return;
-
-        float responseReadyTime = recoveryStartTime;
-        if (contact != EnemyAttackContact.Miss)
-        {
-            float playerRecovery = contact == EnemyAttackContact.Deflected
-                ? CombatSettings.Current.PlayerParryRecoveryDuration : CombatSettings.Current.PlayerGuardRecoveryDuration;
-            responseReadyTime = Mathf.Max(responseReadyTime, lastContactTime + playerRecovery);
-        }
-        if (Player.Instance?.StateMachine?.CurrentState is PlayerDodgeState dodge)
-            responseReadyTime = Mathf.Max(responseReadyTime, Time.time + dodge.RemainingDuration);
-
-        PlayerAttackData responseAttack = Player.Instance?.Combat?.FirstAttackData;
-        float responseHitWindowEnd = responseAttack != null && responseAttack.HasHitWindow
-            ? Mathf.Max(responseAttack.ActiveStartFrame, responseAttack.RecoveryStartFrame) / responseAttack.FramesPerSecond : 0f;
-        responseOpportunityEndTime = Mathf.Max(recoveryStartTime + Mathf.Max(0f, data.defenseRecoveryDuration),
-            responseReadyTime + responseHitWindowEnd + AnimationController.AttackTransitionDuration);
-        hasPendingDefense = false;
-        lastAttackVersion = -1;
-    }
-
-    public void FinishAttack(
-        bool completedPattern,
-        EnemyAttackData attack,
-        int attackCount,
-        bool wasRebounded,
-        in EnemyTargetInfo perception,
-        EnemyAttackContact? finalContact = null)
-    {
-        if (UsesAttackPolicy)
-        {
-            if (referenceRetreatInProgress && completedPattern)
-                referenceInput.Timers[3] = Time.time + 30f;
-            referenceRetreatInProgress = false;
-            if (wasRebounded)
-                referenceInput.Event = reboundReferenceEvent;
-            else if (finalContact == EnemyAttackContact.Hit)
-                referenceInput.Numbers[0] = 0;
-        }
-        if (queuedRetreatReentry != null)
-        {
-            if (completedPattern && attack == data.retreatAttack && perception.HasTarget && perception.CanSeeTarget)
-            {
-                IsCounterAttack = false;
-                BeginObservation(perception.TargetPosition);
-                attackTimer = Time.time + retreatObservationDuration;
-                retreatReentryDeadline = attackTimer + data.attackPreparationTimeout;
-                return;
-            }
-            queuedRetreatReentry = null;
-        }
-        if (IsPreparingRetreat)
-        {
-            if (completedPattern)
-            {
-                if (attackPreparation.Attack != null)
-                    failedPreparations[attackPreparation.Attack] = Time.time + data.failedPreparationRetryDelay;
-                SetApproachAttack(null);
-                combatStep = CombatStep.Engage;
-                if (perception.HasTarget && perception.CanSeeTarget)
-                    SetApproachAttack(ChoosePreparationFallback(perception.Distance));
-                attackTimer = Time.time;
-            }
-            else
-            {
-                SetApproachAttack(null);
-                ResetActionTimer();
-            }
-            return;
-        }
-        if (UsesExchange)
-        {
-            if (completedPattern
-                && attack != null
-                && perception.HasTarget
-                && perception.CanSeeTarget
-                && !HasReservedCounter
-                && attackPreparation.Attack == null)
-            {
-                IsCounterAttack = false;
-                combatStep = CombatStep.Engage;
-                EnemyAttackContact contact = finalContact ?? exchange.Contact;
-                isReboundSelection = wasRebounded;
-                EnemyAttackEndResponse response = attack.GetEndResponse(contact);
-                bool mustRecover = response == EnemyAttackEndResponse.Recover
-                    || response == EnemyAttackEndResponse.Automatic
-                        && (NeedsPostureRecovery
-                    || wasRebounded
-                    || attackCount >= LongComboHitCount
-                    || attack.Followup == EnemyAttackFollowup.Recover);
-                exchange.FinishAttack(data, mustRecover, perception.Distance, Time.time, Random.value, Random.value,
-                    GetSpacingDuration(perception.Distance, data.exchange.spacingTimeout), response, contact);
-                ResetActionTimer();
-                return;
-            }
-            exchange.Reset();
-        }
-        bool completedLongCombo = attackCount >= LongComboHitCount;
-        bool finishedHeavyAttack = attack != null && attack.HasHitWindow
-            && (attack.ImpactLevel == KnockBackLevel.Heavy || attack.Type != AttackType.Normal);
-        EnemyAttackFollowup followup = attack != null ? attack.Followup : EnemyAttackFollowup.Automatic;
+        if (completed && lastPattern != null && lastPattern.IsRetreat)
+            nextBackstepTime = Time.time + CombatSettings.Current.EnemyBackstepCooldown;
         IsCounterAttack = false;
-        combatStep = CombatStep.Engage;
-        if (completedPattern && perception.HasTarget && perception.CanSeeTarget && !HasReservedCounter && attackPreparation.Attack == null)
-        {
-            if (followup == EnemyAttackFollowup.Recover || followup == EnemyAttackFollowup.Observe)
-                BeginObservation(perception.TargetPosition);
-            else if (completedLongCombo || finishedHeavyAttack || wasRebounded)
-            {
-                if (!NeedsPostureRecovery)
-                    SetApproachAttack(ChooseAttack(perception.Distance, attackContext, allowApproach: !wasRebounded));
-                if (attackPreparation.Attack != null || !exchange.HasPlan)
-                    BeginObservation(perception.TargetPosition);
-            }
-        }
-        ResetActionTimer();
     }
 
-    private bool TryGetExchangeIntent(in EnemyTargetInfo perception, bool canMove, out EnemyIntent intent)
+    //============ 전투 초기화 ============
+
+    /// <summary>적이 비활성화되면 공방 기록과 재사용 대기 시간을 초기화</summary>
+    private void OnDisable()
     {
-        intent = default;
-        if (!UsesExchange || !exchange.HasPlan)
-            return false;
-
-        EnemyExchangeStep step = exchange.Update(
-            data,
-            perception.Distance,
-            Time.time,
-            NeedsPostureRecovery,
-            ObservationDistance);
-        if (step is EnemyExchangeStep.Space or EnemyExchangeStep.Observe)
-        {
-            intent = !canMove ? EnemyIntent.Hold() : step == EnemyExchangeStep.Space
-                ? EnemyIntent.Space(perception.TargetPosition) : EnemyIntent.Strafe(perception.TargetPosition);
-            return true;
-        }
-        if (!IsAttackReady)
-        {
-            intent = !canMove ? EnemyIntent.Hold() : perception.Distance >= data.distantAttackDistance
-                ? EnemyIntent.Chase(perception.TargetPosition) : EnemyIntent.Strafe(perception.TargetPosition);
-            return true;
-        }
-
-        combatStep = CombatStep.Engage;
-        SetApproachAttack(ChooseAttack(perception.Distance, attackContext, allowApproach: true));
-        if (attackPreparation.Attack != null)
-        {
-            exchange.CompletePlan();
-            intent = GetApproachIntent(perception);
-            return true;
-        }
-        // 재사용 대기 중에도 현재 공방 결과를 보존하고, 일정 간격으로 후보를 다시 확인합니다.
-        attackTimer = Time.time + Mathf.Max(0.1f, data.minActionDelay);
-        intent = !canMove
-            ? EnemyIntent.Hold()
-            : exchange.Step != EnemyExchangeStep.Observe
-            && perception.Distance >= data.distantAttackDistance
-            ? EnemyIntent.Chase(perception.TargetPosition)
-            : EnemyIntent.Strafe(perception.TargetPosition);
-        return true;
+        ResetCombat();
+        lastPattern = null;
+        nextBackstepTime = 0f;
+        chaseRetryTime = 0f;
     }
 
-    private void BeginObservation(Vector3 targetPosition)
+    /// <summary>준비한 공격·방어·거리 유지 계획을 비워 현재 교전을 초기화</summary>
+    public void ResetCombat()
     {
-        Vector3 gap = transform.position - targetPosition;
-        gap.y = 0f;
-        observationSpacingDeadline = Time.time + GetSpacingDuration(gap.magnitude, data.maxStrafeTime);
-        observationTargetPosition = targetPosition;
-        observationDuration = Random.Range(Mathf.Min(data.minStrafeTime, data.maxStrafeTime),
-            Mathf.Max(data.minStrafeTime, data.maxStrafeTime));
-        StartObservation(targetPosition);
-        if (observationDirection.magnitude < ObservationDistance - data.observationDistanceTolerance)
-            combatStep = CombatStep.Space;
-    }
+        ClearCounter();
+        nextAttackTime = Time.time;
+        Defense?.Reset();
 
-    private void StartObservation(Vector3 targetPosition)
-    {
-        combatStep = CombatStep.Observe;
-        combatStepStartTime = Time.time;
-        observationDirection = transform.position - targetPosition;
-        observationDirection.y = 0f;
-    }
-
-    private float GetSpacingDuration(float distance, float minimumDuration)
-    {
-        float travel = Mathf.Max(0f, ObservationDistance - distance);
-        return Mathf.Max(minimumDuration, motor.EstimateSpacingTime(travel));
-    }
-
-    //============ 행동 대기 시간 ============
-
-    /// <summary>
-    /// 행동 한번한번의 쿨타임
-    /// </summary>
-    public void ResetActionTimer()
-    {
-        float min = Mathf.Min(data.minActionDelay, data.maxActionDelay);
-        float max = Mathf.Max(data.minActionDelay, data.maxActionDelay);
-        attackTimer = Time.time + Random.Range(min, max);
+        hasRequestedStrafe = false;
+        IsCounterAttack = false;
+        // 공격 도중 비활성화될 때는 공격 상태를 나가지 않아도 접촉 기록을 비운다.
+        enemy?.StateMachine?.EnemyAttackState.ResetAttackContact();
+        attackSituation = EnemyAttackSituation.Normal;
     }
 }

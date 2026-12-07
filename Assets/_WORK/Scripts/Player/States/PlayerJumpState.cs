@@ -16,11 +16,11 @@ public class PlayerJumpState : PlayerState
     {
         Vector3 moveDir = player.GetDesiredMoveDirection();
         Vector3 calculatedInputMove = moveDir * player.Motor.MoveSpeed;
-        player.Motor.SetMovement(calculatedInputMove);
+        player.Motor.SetMoveVelocity(calculatedInputMove);
 
         RotateToTargetOrMove(moveDir);
 
-        if (player.Motor.IsGrounded && player.Motor.CurrentVerticalVelocity < 0f)
+        if (player.Motor.CanLand)
         {
             stateMachine.TransitionTo(stateMachine.PlayerGroundedState);
         }

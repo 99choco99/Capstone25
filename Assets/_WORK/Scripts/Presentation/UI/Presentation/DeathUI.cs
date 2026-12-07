@@ -12,9 +12,7 @@ public class DeathUI : MonoBehaviour
 
     private void Awake() => ResetEffect();
 
-    /// <summary>
-    /// 이펙트 초기화
-    /// </summary>
+    /// <summary>이펙트 초기화</summary>
     public void ResetEffect()
     {
         onCompleted = null;
@@ -24,18 +22,14 @@ public class DeathUI : MonoBehaviour
         HideEffect();
     }
 
-    /// <summary>
-    /// 이펙트 숨기기
-    /// </summary>
+    /// <summary>이펙트 숨기기</summary>
     private void HideEffect()
     {
         animator.enabled = false;
         canvasGroup.alpha = 0f;
     }
 
-    /// <summary>
-    /// 이펙트 재생
-    /// </summary>
+    /// <summary>이펙트 재생</summary>
     public void PlayDeathEffect(Action onCompleted)
     {
         this.onCompleted = onCompleted;

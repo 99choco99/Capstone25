@@ -14,17 +14,13 @@ public class BGMController : MonoBehaviour
         UpdateSceneKey(SceneManager.GetActiveScene());
     }
 
-    /// <summary>
-    /// 씬 바뀔때 실행할 함수
-    /// </summary>
+    /// <summary>씬 바뀔때 실행할 함수</summary>
     private void OnActiveSceneChanged(Scene previousScene, Scene nextScene)
     {
         UpdateSceneKey(nextScene);
     }
 
-    /// <summary>
-    /// 씬에 따라 노래 바꾸기
-    /// </summary>
+    /// <summary>씬에 따라 노래 바꾸기</summary>
     private void UpdateSceneKey(Scene scene)
     {
         string key = scene.name switch

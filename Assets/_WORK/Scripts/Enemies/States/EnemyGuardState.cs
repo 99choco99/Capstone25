@@ -2,199 +2,133 @@ using UnityEngine;
 
 public class EnemyGuardState : EnemyState
 {
-    private float GuardDuration => CombatSettings.Current.EnemyGuardDuration;
-    private float GuardHoldPadding => CombatSettings.Current.EnemyGuardHoldPadding;
-    private float GuardHitReactionDuration => enemy.Stats.Data.attackPolicy != null
-        ? enemy.Stats.Data.attackPolicy.guardReactionDuration : CombatSettings.Current.GuardRecoveryDuration;
-    private float ParryReactionDuration => enemy.Stats.Data.attackPolicy != null
-        ? enemy.Stats.Data.attackPolicy.parryReactionDuration : CombatSettings.Current.EnemyParryReactionDuration;
+    private enum GuardMotion { None, Hold, GuardHit }
 
-    private int lastAttackVersion;
-    private float guardHoldTime;            //가드 유지 시간
-    private float guardAnimTime;            //가드 애니메이션 시간. 즉, 최소 가드 유지 시간
-    private float pendingDefenseStartTime;  //가드 판정 시작시간
-
-    private DefenseType pendingDefense;
-    private bool hasPendingDefense;
-    private bool isGuardHitReaction;
-    private bool isWaitingForAttackContinuation;
-    private bool recoveringFromHit;
-    private bool isRaisingGuard;
+    private const float GuardHitPoseDuration = 0.2f;
+    private float guardHitPoseEndsAt;    // 막기 성공 모션이 Animator에 반영되기 전에 이동·대기 자세로 덮이는 것을 막는다.
+    private float? guardHoldEndsAt;      // 피격 후 가드로 복귀하면 이 시각까지 후속타에 대비한다. 그사이라도 못 막으면 다시 피격된다.
+    private GuardMotion guardMotion;     // 어떤 가드를 쓸지
+    private bool watchForNextAttack;       // 다음 공격을 대비해 guard상태에 머무를지
 
     public EnemyGuardState(Enemy enemy, EnemyStateMachine stateMachine) : base(enemy, stateMachine) { }
-    public override PostureRecoveryMode PostureRecoveryMode => isRaisingGuard || isGuardHitReaction && Time.time < guardAnimTime
-        ? PostureRecoveryMode.Disabled : PostureRecoveryMode.Normal;
+    public override PostureRecoveryMode PostureRecoveryMode => guardHoldEndsAt.HasValue ? PostureRecoveryMode.Disabled : PostureRecoveryMode.Normal;
 
-    public void PrepareHitRecovery(int lastHitAttackVersion)
+    //============ 가드 진입 ============
+
+    /// <summary>피격 후 자세 잡고 다시 가드준비</summary>
+    public void BeginGuardHoldAfterHit()
     {
-        recoveringFromHit = true;
-        lastAttackVersion = lastHitAttackVersion;
+        guardHoldEndsAt = Time.time + enemy.Stats.Data.guardHoldDuration;
     }
 
     public override void Enter()
     {
-        isRaisingGuard = recoveringFromHit;
-        recoveringFromHit = false;
-        isGuardHitReaction = false;
-        hasPendingDefense = false;
-        isWaitingForAttackContinuation = isRaisingGuard;
+        watchForNextAttack = guardHoldEndsAt.HasValue;
         enemy.Motor.Stop();
 
-        enemy.AnimationController.PlayReaction(AnimHash.Guard, AnimationController.GuardTransitionDuration);
-
-        EnemyAttackObserver observer = enemy.AttackObserver;
-        if (!isRaisingGuard)
-            lastAttackVersion = observer.curAttackVersion;
-
-        guardAnimTime = Time.time + GuardDuration;
-        guardHoldTime = guardAnimTime;
-
-        if (isRaisingGuard)
-        {
-            enemy.Combat.ClearDefense();
-            pendingDefenseStartTime = Time.time + Mathf.Max(
-                AnimationController.GuardTransitionDuration,
-                enemy.Stats.Data.hitGuardRecoveryDuration);
-            guardHoldTime = Mathf.Max(guardHoldTime, pendingDefenseStartTime + GuardHoldPadding);
-        }
-
-        if (observer.IsPlayerAttacking)
-            guardHoldTime = Mathf.Max(guardHoldTime, observer.ExpectedActiveTime + GuardHoldPadding);
+        UpdateGuardPose();
     }
+
+    //============ 방어 예약과 가드 유지 ============
 
     public override void Update()
     {
         EnemyAttackObserver observer = enemy.AttackObserver;
+        EnemyAIController ai = enemy.AIController;
+        bool canCheckDefense = !ai.IsWaitingToChooseCounter;
+        bool attackInRange = canCheckDefense && observer.IsAttackInRange();
 
-        bool hasCurrentThreat = observer.IsAttackInRange();
+        if (guardHoldEndsAt.HasValue && Time.time >= guardHoldEndsAt.Value)
+            guardHoldEndsAt = null;
 
-        if (isRaisingGuard && Time.time >= pendingDefenseStartTime)
+        bool prepareGuard = false;
+        if (attackInRange && ai.Defense.GetDefense(out var decision))
         {
-            // 준비가 끝나면 방어 판정을 열 수 있지만, 일반 가드를 확정하지는 않습니다.
-            isRaisingGuard = false;
-            guardAnimTime = Mathf.Max(guardAnimTime, Time.time + GuardHoldPadding);
-            guardHoldTime = Mathf.Max(guardHoldTime, guardAnimTime);
-        }
-
-        //가드 준비
-        if (!isRaisingGuard
-            && !enemy.AIController.HasReservedCounter
-            && observer.curAttackVersion != lastAttackVersion
-            && hasCurrentThreat)
-        {
-            lastAttackVersion = observer.curAttackVersion;
-            pendingDefense = enemy.AIController.GetDefenseDecision(lastAttackVersion);
-            hasPendingDefense = true;
-            pendingDefenseStartTime = Mathf.Max(observer.DefenseStartTime, enemy.AIController.DefenseDecisionReadyTime);
-            guardHoldTime = Mathf.Max(guardHoldTime, observer.ExpectedActiveTime + GuardHoldPadding);
-        }
-
-        //플레이어가 공격을 멈췄을 때
-        if (!hasCurrentThreat)
-        {
-            if (hasPendingDefense)
-                lastAttackVersion = -1;
-
-            hasPendingDefense = false;
-            if (!isRaisingGuard)
-                guardHoldTime = guardAnimTime;
-        }
-
-        //가드판정 on
-        if (hasPendingDefense && Time.time >= pendingDefenseStartTime)
-        {
-            hasPendingDefense = false;
-
-            if (pendingDefense == DefenseType.None)
+            if (Time.time < decision.ReadyTime || (guardHoldEndsAt.HasValue && decision.Type == DefenseType.None))
             {
-                enemy.Combat.ClearDefense();
-                // 방어 실패는 피격될 빈틈입니다. 진행 중인 연타 사이에 공격으로 빠져나가지 않습니다.
-                isWaitingForAttackContinuation = true;
-                return;
+                prepareGuard = decision.Type != DefenseType.None;
             }
-
-            enemy.Combat.SetDefense(pendingDefense, lastAttackVersion);
-            if (!enemy.AnimationController.IsPlayingGuardReaction)
+            else
             {
-                isGuardHitReaction = false;
-                enemy.AnimationController.PlayReaction(AnimHash.Guard, AnimationController.GuardTransitionDuration);
-                guardAnimTime = Time.time + GuardDuration;
+                ai.Defense.FinishDecision();
+                if (decision.Type == DefenseType.None)
+                {
+                    enemy.Combat.ClearDefense();
+                    watchForNextAttack = true;
+                    UpdateGuardPose();
+                    return;
+                }
+
+                // 가드 또는 패링을 등록. 자세 전환은 아래 UpdateGuardPose에서 처리한다.
+                enemy.Combat.SetDefense(decision.Type);
             }
-            guardHoldTime = Mathf.Max(guardHoldTime, guardAnimTime);
         }
 
-        EnemyTargetInfo perception = enemy.Sense.CurrentTargetInfo;
-        if (perception.HasTarget)
-            enemy.Motor.RotateTowards(perception.TargetPosition - enemy.transform.position);
+        EnemySenseInfo playerInfo = enemy.Sense.PlayerInfo;
+        if (playerInfo.HasPlayerPosition)
+            enemy.Motor.RotateToTarget(playerInfo.LastPosition);
 
-        bool hasAttackContinuation = !enemy.AIController.HasReservedCounter
-            && (hasCurrentThreat || isWaitingForAttackContinuation && observer.IsAttackContinuationInRange());
-        if (hasAttackContinuation
-            && isGuardHitReaction
-            && Time.time >= guardAnimTime
-            && !enemy.AnimationController.IsPlayingGuardReaction)
-        {
-            isGuardHitReaction = false;
-            enemy.AnimationController.PlayReaction(AnimHash.Guard, AnimationController.GuardTransitionDuration);
-        }
+        bool keepGuardForAttack = attackInRange || (canCheckDefense && watchForNextAttack && observer.HasContinuingAttackThreat());
+        UpdateGuardPose(prepareGuard);
 
-        if (!isRaisingGuard && !hasPendingDefense && !hasAttackContinuation && Time.time >= guardHoldTime)
+        if (!guardHoldEndsAt.HasValue && !keepGuardForAttack)
             stateMachine.TransitionTo(stateMachine.EnemyGroundedState);
     }
 
-    /// <summary>
-    /// 가드상태에서 맞았을 때
-    /// </summary>
+    /// <summary>가드 자세를 취할지 유지할지 해제할지</summary>
+    private void UpdateGuardPose(bool prepareGuard = false)
+    {
+        if (guardMotion == GuardMotion.GuardHit && (Time.time < guardHitPoseEndsAt || enemy.AnimationController.IsPlayingDefenseAnim))
+            return;
+
+        if (enemy.Combat.HasPlannedDefense || prepareGuard)
+        {
+            if (guardMotion != GuardMotion.Hold)
+                PlayGuardPose();
+        }
+        else if (guardMotion != GuardMotion.None)
+        {
+            guardMotion = GuardMotion.None;
+            enemy.AnimationController.PlayActionInSeconds(AnimHash.Locomotion);
+        }
+    }
+    /// <summary>처음이면 검을 올리고, 방어 직후면 가드 자세로 복귀</summary>
+    private void PlayGuardPose()
+    {
+        int pose = guardMotion == GuardMotion.GuardHit ? AnimHash.GuardHold : AnimHash.Guard;
+        if (enemy.AnimationController.PlayActionInSeconds(pose, track: true))
+            guardMotion = GuardMotion.Hold;
+    }
+
+    //============ 피격 반응과 가드 종료 ============
+
+        /// <summary>가드상태에서 맞았을 때</summary>
     public override void OnHit(in DamageResult result)
     {
-        // 가드를 올리는 짧은 동작 중에도 피해는 받되, 정면의 일반 연타로 준비 시간이 초기화되지는 않습니다.
-        if (isRaisingGuard && result.DefenseType == DefenseType.None && result.Request.CanGuard
-            && result.Request.KnockBackLevel != KnockBackLevel.Heavy
-            && DefenseResolver.IsAttackFromFront(
-                enemy.transform.forward,
-                result.HitDirection,
-                enemy.Stats.Data.guardAngle))
-        {
-            // 가드를 올리는 동안 이미 맞은 타격은 준비가 끝나도 다시 판정하지 않습니다.
-            lastAttackVersion = enemy.AttackObserver.curAttackVersion;
-            return;
-        }
-
-        isGuardHitReaction = result.DefenseType != DefenseType.None;
-        isWaitingForAttackContinuation = result.DefenseType == DefenseType.NormalGuard
-            || result.DefenseType == DefenseType.Parry && result.Request.DeflectResponse == DeflectResponse.Continue;
-        if (result.DefenseType == DefenseType.Parry)
-        {
-            hasPendingDefense = false;
-            enemy.AnimationController.PlayReaction(AnimHash.Parry, AnimationController.GuardTransitionDuration);
-            enemy.Combat.ClearDefense();
-            enemy.AIController.CancelCounter();
-            guardAnimTime = Time.time + ParryReactionDuration;
-            guardHoldTime = guardAnimTime;
-            if (result.Request.DeflectResponse == DeflectResponse.Rebound)
-                enemy.AIController.DecideCounterAttack();
-            return;
-        }
-        if (result.DefenseType == DefenseType.None)
+        DefenseType defense = result.DefenseType;
+        if (defense == DefenseType.None)
         {
             base.OnHit(result);
             return;
         }
 
-        int guardAnim = AnimationController.GetGuardReactionHash(result);
-        enemy.AnimationController.PlayReaction(guardAnim, AnimationController.GuardTransitionDuration);
-        hasPendingDefense = false;
+        bool isParry = defense == DefenseType.Parry;
+        guardMotion = GuardMotion.GuardHit;
+        watchForNextAttack = !result.IsParryRebound;
+
+        int animationHash = isParry ? AnimHash.Parry : AnimationController.GetGuardHitAnimation(result);
+        bool played = enemy.AnimationController.PlayActionInSeconds(animationHash, track: true);
+        guardHitPoseEndsAt = !isParry && played ? Time.time + GuardHitPoseDuration : 0f;
         enemy.Combat.ClearDefense();
-        guardAnimTime = Time.time + GuardHitReactionDuration;
-        guardHoldTime = guardAnimTime;
+
+        if (result.IsParryRebound)
+            enemy.AIController.QueueCounter();
     }
 
     public override void Exit()
     {
-        recoveringFromHit = false;
-        isRaisingGuard = false;
-        isGuardHitReaction = false;
-        isWaitingForAttackContinuation = false;
+        guardHoldEndsAt = null;
+        guardMotion = GuardMotion.None;
         enemy.Combat.ClearDefense();
     }
 }

@@ -1,30 +1,25 @@
-﻿using UnityEngine;
+using UnityEngine;
 
 [RequireComponent(typeof(EnemySense))]
 public class EnemyAttackObserver : MonoBehaviour
 {
-    Player player;
+    private Player player;
     private EnemySense sense;
-
     private EnemyData data;
 
-    /// <summary>
-    /// player가 공격중인지 아닌지
-    /// </summary>
-    public bool IsPlayerAttacking { get; private set; }
+    /// <summary>플레이어가 공격 중인지 여부</summary>
+    public bool IsPlayerAttacking => AttackCommittedTime != float.NegativeInfinity;
 
-    /// <summary>
-    /// 현재 몇번째 공격인지 구분하는 변수
-    /// </summary>
-    public int curAttackVersion { get; private set; }
+    /// <summary>현재 몇 번째 공격인지 구분하는 버전 식별자</summary>
+    public int CurrentAttackVersion { get; private set; }
 
-    public float AttackStartedTime { get; private set; } = float.NegativeInfinity;
+    public float AttackCommittedTime { get; private set; } = float.NegativeInfinity;
 
-    /// <summary>
-    /// 예상 타격 시간
-    /// </summary>
-    public float ExpectedActiveTime { get; private set; }
-    public float DefenseStartTime => Mathf.Max(Time.time, ExpectedActiveTime - data.guardLeadTime);
+    /// <summary>예상 타격 시간</summary>
+    private float expectedHitStartTime;
+    public float DefenseStartTime => expectedHitStartTime - data.guardLeadTime;
+
+    //========================== 플레이어 연결 =========================
 
     private void Awake()
     {
@@ -35,9 +30,7 @@ public class EnemyAttackObserver : MonoBehaviour
     private void OnEnable()
     {
         Player.OnPlayerSpawned += BindPlayer;
-
-        if (Player.Instance != null)
-            BindPlayer(Player.Instance);
+        BindPlayer(Player.Instance);
     }
 
     private void OnDisable()
@@ -48,23 +41,22 @@ public class EnemyAttackObserver : MonoBehaviour
 
     private void BindPlayer(Player spawnedPlayer)
     {
-        if (spawnedPlayer == null || !spawnedPlayer.IsInitialized)
-            return;
-        if (player == spawnedPlayer)
+        if (spawnedPlayer == null || player == spawnedPlayer)
             return;
 
         UnbindPlayer();
 
         player = spawnedPlayer;
-        player.Combat.AttackCommitted += HandleAttackStart;
+        player.Combat.AttackCommitted += HandleAttackCommitted;
         player.Combat.AttackEnded += HandleAttackEnd;
     }
 
+    /// <summary>공격 이벤트와 감지 상태를 해제</summary>
     private void UnbindPlayer()
     {
         if (player != null && player.Combat != null)
         {
-            player.Combat.AttackCommitted -= HandleAttackStart;
+            player.Combat.AttackCommitted -= HandleAttackCommitted;
             player.Combat.AttackEnded -= HandleAttackEnd;
         }
 
@@ -72,75 +64,60 @@ public class EnemyAttackObserver : MonoBehaviour
         HandleAttackEnd();
     }
 
-    private void HandleAttackStart(float expectedActiveAt)
+    //========================== 공격 시작과 종료 ======================
+
+    /// <summary>player의 attackCommit을 듣고 실행. 방어자의 첫번째 단계</summary>
+    private void HandleAttackCommitted(float expectedActiveAt)
     {
-        IsPlayerAttacking = true;
-        AttackStartedTime = Time.time;
-        ExpectedActiveTime = expectedActiveAt;
-        curAttackVersion++;
+        AttackCommittedTime = Time.time;
+        expectedHitStartTime = expectedActiveAt;
+        CurrentAttackVersion++;
     }
 
+    /// <summary>감지 상태와 예상 타격 시각을 초기화</summary>
     private void HandleAttackEnd()
     {
-        IsPlayerAttacking = false;
-        AttackStartedTime = float.NegativeInfinity;
-        ExpectedActiveTime = 0f;
+        AttackCommittedTime = float.NegativeInfinity;
+        expectedHitStartTime = 0f;
     }
 
-    internal bool IsCurrentAttack(GameObject attacker, int attackVersion)
-    {
-        return IsPlayerAttacking && curAttackVersion == attackVersion
-            && player != null && attacker == player.gameObject;
-    }
+    //============ 공격 번호와 방어 거리 확인 ============
 
-    /// <summary>
-    /// player공격이 닿을만한가?
-    /// </summary>
-    public bool IsAttackInRange()
+    internal bool IsCurrentAttack(int attackVersion) =>
+        IsPlayerAttacking && CurrentAttackVersion == attackVersion && player != null;
+
+    internal bool IsObservedPlayer(GameObject attacker) => player != null && attacker == player.gameObject;
+
+    /// <summary>player공격이 닿을만한가?</summary>
+    public bool IsAttackInRange() => IsPlayerAttacking && player != null && IsInReactionRange(player.Combat.CurrentAttack);
+
+    /// <summary>가드를 유지할 상황인지 확인</summary>
+    public bool HasContinuingAttackThreat()
     {
-        if (!IsPlayerAttacking || player == null)
+        if (player == null || player.StateMachine?.CurrentState is not PlayerAttackState attackState)
             return false;
 
-        return IsPlayerInReactionRange();
+        return IsInReactionRange(attackState.ContinuationAttack);
     }
 
-    public bool IsAttackContinuationInRange()
+    /// <summary>공격에 반응할 수 있는 거리인지 및 서로 마주보고 있는지 체크</summary>
+    private bool IsInReactionRange(PlayerAttackData attack)
     {
-        return player != null && player.StateMachine?.CurrentState is PlayerAttackState attackState
-            && attackState.HasAttackContinuation && IsPlayerInReactionRange();
-    }
-
-    public bool TryGetWhiffOpportunity(out float elapsed, out float remaining)
-    {
-        elapsed = remaining = 0f;
-        return !IsPlayerAttacking && player != null && sense.CanSeeTarget
-            && player.StateMachine?.CurrentState is PlayerAttackState attackState
-            && attackState.TryGetWhiffRecovery(out elapsed, out remaining);
-    }
-
-    private bool IsPlayerInReactionRange()
-    {
-        if (!sense.CanSeeTarget)
+        if (attack == null || attack.enemyReactionRange <= 0f || !sense.CanSeePlayer)
             return false;
 
         Vector3 playerToEnemy = transform.position - player.transform.position;
         playerToEnemy.y = 0f;
 
-        float sqrDistance = playerToEnemy.sqrMagnitude;
-        if (sqrDistance > data.reactionRange * data.reactionRange)
-            return false;
-        if (sqrDistance < 0.0001f)
-            return true;
-
-        Vector3 playerToEnemyDirection = playerToEnemy.normalized;
-        Vector3 guardForward = transform.forward;
-        guardForward.y = 0f;
-        if (Vector3.Dot(guardForward.normalized, -playerToEnemyDirection) < Mathf.Cos(data.guardAngle * 0.5f * Mathf.Deg2Rad))
+        float reactionRange = attack.enemyReactionRange;
+        if (playerToEnemy.sqrMagnitude > reactionRange * reactionRange)
             return false;
 
-        Vector3 attackForward = player.transform.forward;
-        attackForward.y = 0f;
+        bool isEnemyFacingPlayer = DefenseRules.IsFrontAttack(transform.forward, playerToEnemy, data.guardAngle);
+        if (!isEnemyFacingPlayer)
+            return false;
 
-        return Vector3.Dot(attackForward.normalized, playerToEnemyDirection) >= Mathf.Cos(data.threatAngle * 0.5f * Mathf.Deg2Rad);
+        bool isPlayerFacingEnemy = DefenseRules.IsFrontAttack(player.transform.forward, -playerToEnemy, data.threatAngle);
+        return isPlayerFacingEnemy;
     }
 }

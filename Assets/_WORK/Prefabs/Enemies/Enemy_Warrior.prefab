@@ -657,16 +657,10 @@ MonoBehaviour:
   obstacleLayer:
     serializedVersion: 2
     m_Bits: 2049
-  loseTargetTime: 4
+  playerMemoryDuration: 4
   nearbyDetectionRadius: 2.8
-  nearbyNoticeDelay: 1.5
-  movingNoticeDelay: 0.8
-  footstepSpeedThreshold: 0.15
-  visualNoticeDelay: 0.2
-  distantNoticeDelay: 1.8
-  closeRecognitionDistance: 4
-  peripheralNoticeMultiplier: 1.6
-  awarenessDecay: 0.65
+  nearbyNoticeDelay: 1.2
+  visualNoticeDelay: 0.6
 --- !u!114 &551057146561309445
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -691,8 +685,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 04f6e497d35db5c489ae6960ad3d365b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CombatFeedback
-  entity: {fileID: 8989503752787883987}
-  deathblowEffectOffset: {x: 0, y: 1.1, z: 0.1}
 --- !u!195 &7229995371599756971
 NavMeshAgent:
   m_ObjectHideFlags: 0
@@ -2614,7 +2606,7 @@ MonoBehaviour:
   - {fileID: 951000022}
   - {fileID: 951000023}
   - {fileID: 951000024}
-  hitGroup: 1
+  weaponGroup: 1
   attackTrailPrefab: {fileID: 0}
 --- !u!1 &951000010
 GameObject:
@@ -4122,7 +4114,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a3cd178dc0029e84a8f237ccd7153d23, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::AnimationController
-  Anim: {fileID: 3222016556246024242}
 --- !u!114 &950000003
 MonoBehaviour:
   m_ObjectHideFlags: 0

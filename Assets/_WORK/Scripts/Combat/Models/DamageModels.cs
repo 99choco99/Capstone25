@@ -1,19 +1,15 @@
 using System;
 using UnityEngine;
 
-/// <summary>
-/// 방어 유형
-/// </summary>
+/// <summary>방어 유형</summary>
 public enum DefenseType
 {
     None,
-    NormalGuard,
+    Guard,
     Parry
 }
 
-/// <summary>
-/// 피해 파이프라인에서 계산하는 순수 피해 묶음
-/// </summary>
+/// <summary>피해 파이프라인에서 계산하는 순수 피해 묶음</summary>
 public readonly struct DamagePayload
 {
     public float HealthDamage { get; }
@@ -26,159 +22,89 @@ public readonly struct DamagePayload
     }
 }
 
-/// <summary>
-/// 공격자가 수신자에게 보내는 피해 요청
-/// </summary>
+/// <summary>공격자가 수신자에게 보내는 피해 요청</summary>
 public readonly struct DamageRequest
 {
     public GameObject Attacker { get; }
-    public Weapon SourceWeapon { get; }
     public Vector3 HitPoint { get; }
     public Vector3 HitDirection { get; }
 
-    public DamagePayload RequestedPayload { get; }
-    public float? GuardPostureDamage { get; }
-    public float? ParryPostureDamage { get; }
-    public float? DeflectedPostureDamage { get; }
-    public KnockBackLevel KnockBackLevel { get; }
-    /// <summary>Heavy의 직접 피격은 다운, 나머지는 일반 피격으로 처리합니다.</summary>
-    public HitReactionType HitReaction => KnockBackLevel == KnockBackLevel.Heavy
-        ? HitReactionType.Knockdown
-        : HitReactionType.Normal;
-    public AttackImpactProfile ImpactProfile { get; }
+    /// <summary>이번 접촉으로 남길 간격.</summary>
+    public float TargetGap { get; }
+    /// <summary>강공격 가드 시 밀어낼 거리</summary>
+    public float HeavyGuardKnockbackDistance { get; }
+
+    private DamagePayload Damage { get; }
+    public float ReflectedPostureDamage { get; }
+    public ImpactLevel ImpactLevel { get; }
+
     public bool CanGuard { get; }
-    public DeflectResponse DeflectResponse { get; }
-    public bool IsHeavyRebound => (KnockBackLevel == KnockBackLevel.Heavy
-        || ImpactProfile != null
-        && ImpactProfile.ForceHeavyRebound)
-        && DeflectResponse == DeflectResponse.Rebound;
-    public bool UseHeavyDefenseFeedback => IsHeavyRebound
-        || ImpactProfile != null
-        && ImpactProfile.UseHeavyDefenseFeedback;
+    public bool CanRebound { get; }
 
-    private DamageRequest(GameObject attacker, Weapon sourceWeapon, Vector3 hitPoint, Vector3 hitDirection,
-        in DamagePayload requestedPayload, AttackData attackData,
-        float? guardPostureDamage, float? parryPostureDamage, float? deflectedPostureDamage)
-    {
-        hitDirection.y = 0f;
-        Attacker = attacker;
-        SourceWeapon = sourceWeapon;
-        HitPoint = hitPoint;
-        HitDirection = hitDirection.sqrMagnitude > 0.0001f ? hitDirection.normalized : Vector3.zero;
-        RequestedPayload = requestedPayload;
-        GuardPostureDamage = guardPostureDamage;
-        ParryPostureDamage = parryPostureDamage;
-        DeflectedPostureDamage = deflectedPostureDamage;
-        KnockBackLevel = attackData.ImpactLevel;
-        ImpactProfile = attackData.ImpactProfile;
-        CanGuard = attackData.CanGuard;
-        DeflectResponse = attackData.DeflectResponse;
-    }
+    // Heavy는 타격 강도
+    public bool IsHeavyAttack => ImpactLevel == ImpactLevel.Heavy;
 
-    /// <summary>
-    /// 피해 요청
-    /// </summary>
-    public static DamageRequest AttackDamage(Weapon sourceWeapon, AttackData attackData,
-        Vector3 hitPoint, Vector3 hitDirection,
-        float attackerScale = 1f, float healthScale = 1f, float postureScale = 1f)
+    /// <summary>피해 요청</summary>
+    public DamageRequest(Weapon sourceWeapon, AttackData attackData, Vector3 hitPoint, Vector3 hitDirection,
+        float targetGap, float attackMultiplier = 1f, float hitMultiplier = 1f)
     {
         if (attackData == null)
             throw new ArgumentNullException(nameof(attackData));
 
-        healthScale = Mathf.Max(0f, healthScale);
-        postureScale = Mathf.Max(0f, postureScale);
-        float healthDamage = attackData.damage * attackerScale * healthScale;
-        float postureDamage = attackData.postureDamage * attackerScale * postureScale;
-        DamagePayload requestedPayload = new(healthDamage, postureDamage);
+        hitDirection.y = 0f;
+        Attacker = sourceWeapon.OwnerObject;
+        HitPoint = hitPoint;
+        HitDirection = hitDirection.sqrMagnitude > 0.0001f ? hitDirection.normalized : Vector3.zero;
+        TargetGap = targetGap;
+        ImpactLevel = attackData.ImpactLevel;
+        HeavyGuardKnockbackDistance = attackData.HeavyGuardKnockbackDistance;
+        CanGuard = attackData.CanGuard;
+        CanRebound = attackData.CanRebound;
 
-        float? guardPostureDamage = null;
-        float? parryPostureDamage = null;
-        float? deflectedPostureDamage = null;
-        if (attackData.OverrideDefensePostureDamage)
-        {
-            guardPostureDamage = Mathf.Max(0f, attackData.GuardPostureDamage) * attackerScale * postureScale;
-            parryPostureDamage = Mathf.Max(0f, attackData.ParryPostureDamage) * attackerScale * postureScale;
-            // 되돌아가는 체간 피해에는 현재 공격자의 성장 배율을 적용하지 않습니다.
-            deflectedPostureDamage = Mathf.Max(0f, attackData.DeflectedPostureDamage) * postureScale;
-        }
-
-        return new DamageRequest(sourceWeapon.OwnerObject, sourceWeapon, hitPoint, hitDirection, requestedPayload, attackData,
-            guardPostureDamage, parryPostureDamage, deflectedPostureDamage);
+        hitMultiplier = Mathf.Max(0f, hitMultiplier);
+        Damage = new DamagePayload(attackData.damage * attackMultiplier * hitMultiplier,
+            attackData.postureDamage * attackMultiplier * hitMultiplier);
+        ReflectedPostureDamage = Mathf.Max(0f, attackData.ReflectedPostureDamage) * hitMultiplier;
     }
-}
 
-/// <summary>
-/// 피해의 결과를 계산
-/// </summary>
-public static class DamageCalculator
-{
-    public static DamagePayload Calculate(in DamageRequest request, DefenseType defense, bool isPlayer = false)
+    internal bool ParryRebound(DefenseType defense) => defense == DefenseType.Parry && CanRebound;
+
+    /// <summary>피해 및 체간 피해 반환</summary>
+    public DamagePayload GetDamage(DefenseType defense)
     {
-        DamagePayload requested = request.RequestedPayload;
-        float healthDamage = requested.HealthDamage;
-        float postureDamage = requested.PostureDamage;
-
-        switch (defense)
+        return defense switch
         {
-            case DefenseType.Parry:
-                healthDamage = 0f;
-                postureDamage = request.ParryPostureDamage ?? postureDamage * CombatSettings.Current.ParryPostureRatio;
-                break;
-
-            case DefenseType.NormalGuard:
-                healthDamage = 0f;
-                postureDamage = request.GuardPostureDamage
-                    ?? postureDamage * (isPlayer
-                    ? CombatSettings.Current.PlayerGuardPostureRatio
-                    : CombatSettings.Current.GuardPostureRatio);
-                break;
-        }
-
-        return new DamagePayload(healthDamage, postureDamage);
+            DefenseType.Guard => new DamagePayload(0f, Damage.PostureDamage),
+            DefenseType.Parry => new DamagePayload(0f, Damage.PostureDamage * 0.5f),
+            _ => Damage
+        };
     }
 }
 
-/// <summary>
-/// 공격에 대한 최종 결과 보고
-/// </summary>
+/// <summary>수비자가 실제로 처리한 타격의 결과</summary>
 public readonly struct DamageResult
 {
     public DamageRequest Request { get; }
 
-    /// <summary>
-    /// 공격을 유효하게 처리할 것인지.
-    /// </summary>
-    public bool IsAccepted { get; }
-
     /// <summary>수비자가 확정한 방어 결과</summary>
     public DefenseType DefenseType { get; }
     /// <summary>확정된 패링 결과와 공격 설정이 공격자 반동 조건을 만족하는지.</summary>
-    public bool IsParryRebound => DefenseType == DefenseType.Parry && Request.DeflectResponse == DeflectResponse.Rebound;
-    public float ContactDistance { get; }
+    public bool IsParryRebound => Request.ParryRebound(DefenseType);
+    /// <summary>이번 타격으로 수비자가 받을 넉백. 실제 이동은 피격·방어 모션을 시작한 뒤 적용한다.</summary>
+    public KnockbackSpec DefenderKnockback { get; }
+    /// <summary>공격자가 패링 반동을 받는 경우에만 적용할 넉백.</summary>
+    public KnockbackSpec AttackerKnockback { get; }
     /// <summary>이번 피해를 적용하기 전부터 체간이 붕괴되어 있었는지.</summary>
     public bool WasPostureBroken { get; }
 
     public Vector3 HitPoint => Request.HitPoint;
     public Vector3 HitDirection => Request.HitDirection;
 
-    private DamageResult(in DamageRequest request, bool wasAccepted, DefenseType defense,
-        float contactDistance, bool wasPostureBroken)
+    internal DamageResult(in DamageRequest request, DefenseType defense, float contactGap, bool wasPostureBroken)
     {
         Request = request;
-        IsAccepted = wasAccepted;
         DefenseType = defense;
-        ContactDistance = contactDistance;
         WasPostureBroken = wasPostureBroken;
-    }
-
-    public static DamageResult Accepted(in DamageRequest request, DefenseType defense, float contactDistance, bool wasPostureBroken)
-    {
-        return new DamageResult(request, wasAccepted: true, defense, contactDistance, wasPostureBroken);
-    }
-
-    public static DamageResult Ignored(in DamageRequest request)
-    {
-        return new DamageResult(request, wasAccepted: false, DefenseType.None,
-            contactDistance: float.PositiveInfinity, wasPostureBroken: false);
+        (DefenderKnockback, AttackerKnockback) = KnockbackPolicy.CalcKnockbackSpec(request, defense, contactGap);
     }
 }

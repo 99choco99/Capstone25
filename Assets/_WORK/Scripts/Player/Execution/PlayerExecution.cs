@@ -5,9 +5,7 @@ using UnityEngine.Playables;
 using UnityEngine.Timeline;
 using SoundEffectManager;
 
-/// <summary>
-/// 인살 시작 방향
-/// </summary>
+/// <summary>인살 시작 방향</summary>
 public enum DeathblowDirection
 {
     Front,
@@ -71,7 +69,6 @@ public class PlayerExecution : MonoBehaviour
     public bool IsAligning { get; private set; }
     public float MaxExecutionDistance => Mathf.Max(behindExecutionDistance, frontExecutionDistance);
 
-
     public event Action<DeathblowPlan> OnExecuteStart;
     public event Action OnExecuteEnd;
 
@@ -92,7 +89,7 @@ public class PlayerExecution : MonoBehaviour
 
     private void OnDisable()
     {
-        FinishDeathblow(completed: false);
+        FinishDeathblow(false);
     }
 
     //==================== 인살 검사용 코드들 ============================
@@ -102,7 +99,7 @@ public class PlayerExecution : MonoBehaviour
     /// <para>UI와 입력이 함께 사용</para>
     /// true를 반환할 때만 붉은 인살 마커가 나타남
     /// </summary>
-    public bool CanDeathblowPlan(Enemy enemy, out DeathblowPlan plan)
+    public bool TryBuildDeathblowPlan(Enemy enemy, out DeathblowPlan plan)
     {
         plan = default;
 
@@ -131,9 +128,7 @@ public class PlayerExecution : MonoBehaviour
 
         //위치 정렬 계산
         if (!CalcAlignPose(enemy, direction, out Pose candidatePose, out Quaternion victimRotation))
-        {
             return false;
-        }
 
         if (!HasClearLine(enemy) || !CanAlign(candidatePose.position))
             return false;
@@ -142,16 +137,14 @@ public class PlayerExecution : MonoBehaviour
         return true;
     }
 
-    /// <summary>
-    /// 적이 인살 가능 상태인지
-    /// </summary>
+    /// <summary>적이 인살 가능 상태인지</summary>
     private bool CanDeathblowState(Enemy target)
     {
         return !IsExecuting && deathblowDirector.state != PlayState.Playing
             && target != null && target.CanBeDeathblowTarget;
     }
 
-    ///<summary> 정렬할 좌표 계산. 계산만 함</summary>
+    /// <summary>정렬할 좌표 계산. 계산만 함</summary>
     private bool CalcAlignPose(Enemy enemy, DeathblowDirection direction, out Pose candidatePose, out Quaternion victimRotation)
     {
         //위치 설정
@@ -176,7 +169,7 @@ public class PlayerExecution : MonoBehaviour
         return true;
     }
 
-    ///<summary>인살할 땅 좌표값 구하기</summary>
+    /// <summary>인살할 땅 좌표값 구하기</summary>
     private bool GetGroundPosition(Vector3 position, Enemy enemy, out Vector3 groundPosition)
     {
         groundPosition = position;
@@ -220,9 +213,7 @@ public class PlayerExecution : MonoBehaviour
         return true;
     }
 
-    /// <summary>
-    /// 인살 시 앞에 장애물이 있는지 확인
-    /// </summary>
+    /// <summary>인살 시 앞에 장애물이 있는지 확인</summary>
     private bool HasClearLine(Enemy enemy)
     {
         Vector3 start = transform.TransformPoint(characterController.center);
@@ -234,9 +225,7 @@ public class PlayerExecution : MonoBehaviour
         return !Physics.Raycast(start, dir / distance, distance, CollisionLayers, QueryTriggerInteraction.Ignore);
     }
 
-    /// <summary>
-    /// 정렬 장소에 들어갈 수 있는지
-    /// </summary>
+    /// <summary>정렬 장소에 들어갈 수 있는지</summary>
     private bool CanAlign(Vector3 groundedCandidatePosition)
     {
         Vector3 startPosition = transform.position;
@@ -270,9 +259,7 @@ public class PlayerExecution : MonoBehaviour
         return !Physics.CheckCapsule(bottomCenter + moveOffset, topCenter + moveOffset, radius, CollisionLayers, QueryTriggerInteraction.Ignore);
     }
 
-    /// <summary>
-    /// 플레이어의 캡슐 정보 조회
-    /// </summary>
+    /// <summary>플레이어의 캡슐 정보 조회</summary>
     private void GetPlayerCapsule(out Vector3 centerOffset, out float halfCenterDistance, out float radius)
     {
         radius = Mathf.Max(0.05f, characterController.radius);
@@ -282,9 +269,7 @@ public class PlayerExecution : MonoBehaviour
         halfCenterDistance = height * 0.5f - radius;
     }
 
-    /// <summary>
-    /// 방향을 2차원으로 정규화, 두번째 인수는 기본값
-    /// </summary>
+    /// <summary>방향을 2차원으로 정규화, 두번째 인수는 기본값</summary>
     private static Vector3 NormalizeDirection(Vector3 direction)
     {
         direction.y = 0f;
@@ -293,9 +278,7 @@ public class PlayerExecution : MonoBehaviour
 
     //==================== 실제 인살 시작 코드들 ============================
 
-    /// <summary>
-    /// 인살 상태로 전환하기 직전에 판정한 계획을 실행
-    /// </summary>
+    /// <summary>인살 상태로 전환하기 직전에 판정한 계획을 실행</summary>
     internal bool StartDeathblow(in DeathblowPlan plan)
     {
         if (!isActiveAndEnabled || !deathblowDirector.isActiveAndEnabled)
@@ -323,9 +306,7 @@ public class PlayerExecution : MonoBehaviour
         return true;
     }
 
-    /// <summary>
-    /// 플레이어 위치와 양쪽 회전을 맞추고 성공하면 Timeline을 재생
-    /// </summary>
+    /// <summary>플레이어 위치와 양쪽 회전을 맞추고 성공하면 Timeline을 재생</summary>
     private IEnumerator Align(DeathblowPlan plan)
     {
         //위치 및 회전정보 get
@@ -345,7 +326,7 @@ public class PlayerExecution : MonoBehaviour
             if (!GetGroundPosition(nextPosition, enemy, out Vector3 groundPosition) || !CanAlign(groundPosition))
             {
                 executionRoutine = null;
-                FinishDeathblow(completed: false);
+                FinishDeathblow(false);
                 yield break;
             }
 
@@ -360,7 +341,7 @@ public class PlayerExecution : MonoBehaviour
         if (!GetGroundPosition(endPose.position, enemy, out Vector3 finalPosition) || !CanAlign(finalPosition))
         {
             executionRoutine = null;
-            FinishDeathblow(completed: false);
+            FinishDeathblow(false);
             yield break;
         }
 
@@ -371,9 +352,7 @@ public class PlayerExecution : MonoBehaviour
         yield return PlayTimeline();
     }
 
-    /// <summary>
-    /// 실제 timeline 재생
-    /// </summary>
+    /// <summary>실제 timeline 재생</summary>
     private IEnumerator PlayTimeline()
     {
         //인살 실행
@@ -388,12 +367,10 @@ public class PlayerExecution : MonoBehaviour
             yield return null;
 
         executionRoutine = null;
-        FinishDeathblow(completed: true);
+        FinishDeathblow(true);
     }
 
-    /// <summary>
-    /// 타임라인 애니메이션 바인드
-    /// </summary>
+    /// <summary>타임라인 애니메이션 바인드</summary>
     private bool BindAnimationTracks(TimelineAsset timeline, Enemy enemy)
     {
         AnimationTrack attackerTrack = null;
@@ -432,9 +409,7 @@ public class PlayerExecution : MonoBehaviour
             feedback.PlayDeathblowImpact(transform.forward);
     }
 
-    /// <summary>
-    /// 인살 후 양쪽 상태 머신을 복귀
-    /// </summary>
+    /// <summary>인살 후 양쪽 상태 머신을 복귀</summary>
     private void FinishDeathblow(bool completed)
     {
         if (!IsExecuting)
@@ -451,30 +426,40 @@ public class PlayerExecution : MonoBehaviour
 
         Enemy completedTarget = enemy;
         enemy = null;
+
         try
         {
-            if (completedTarget != null)
-            {
-                bool succeeded = completed && !completedTarget.Stats.IsDead && !player.Stats.IsDead; 
-                completedTarget.StateMachine.EnemyExecuteState.ExecutionFinished(completed);
-                if (succeeded)
-                {
-                    player.Stats.RestoreHealth(player.Stats.MaxHp * CombatSettings.Current.DeathblowHealthRecoveryRatio);
-                    player.Stats.RestorePosture(player.Stats.MaxPosture * CombatSettings.Current.DeathblowPostureRecoveryRatio);
-                }
-            }
+            CompleteVictimExecution(completedTarget, completed);
         }
         finally
         {
-            try
-            {
-                if (deathblowDirector != null)
-                    deathblowDirector.Stop();
-            }
-            finally
-            {
-                OnExecuteEnd?.Invoke();
-            }
+            StopDirectorAndNotifyEnd();
+        }
+    }
+
+    private void CompleteVictimExecution(Enemy completedTarget, bool completed)
+    {
+        if (completedTarget == null)
+            return;
+
+        bool succeeded = completed && !completedTarget.Stats.IsDead && !player.Stats.IsDead;
+        completedTarget.StateMachine.EnemyExecuteState.ExecutionFinished(completed);
+        if (!succeeded)
+            return;
+
+        player.Stats.RestorePosture(player.Stats.MaxPosture * CombatSettings.Current.DeathblowPostureRecoveryRatio);
+    }
+
+    private void StopDirectorAndNotifyEnd()
+    {
+        try
+        {
+            if (deathblowDirector != null)
+                deathblowDirector.Stop();
+        }
+        finally
+        {
+            OnExecuteEnd?.Invoke();
         }
     }
 }

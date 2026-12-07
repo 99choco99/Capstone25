@@ -24,12 +24,10 @@ public class HitStopManager : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// DamageResult 로 hitstop
-    /// </summary>
+    /// <summary>DamageResult 로 hitstop</summary>
     public void HitStop(in DamageResult result)
     {
-        CombatSettings.Reaction reaction = CombatSettings.Current.GetReaction(result.Request);
+        CombatSettings.ImpactReaction reaction = CombatSettings.Current.GetImpactReaction(result.Request.ImpactLevel);
         HitStop(reaction.GetHitStopDuration(result));
     }
 
@@ -51,9 +49,7 @@ public class HitStopManager : MonoBehaviour
         hitStopRoutine = StartCoroutine(HitStopRoutine());
     }
 
-    /// <summary>
-    /// 실제 히트스톱을 작동시킬 곳
-    /// </summary>
+    /// <summary>실제 히트스톱을 작동시킬 곳</summary>
     private IEnumerator HitStopRoutine()
     {
         float targetTimeScale = Mathf.Min(

@@ -30,14 +30,10 @@ public class PlayerInteraction : MonoBehaviour
         OnSelectionChanged?.Invoke(null);
     }
 
-    /// <summary>
-    /// 상호작용
-    /// </summary>
+    /// <summary>상호작용</summary>
     public void ExecuteInteraction() => CurrentSelection?.Interact(gameObject);
 
-    /// <summary>
-    /// 매 프레임마다가 아니라 0.1초에 한번씩 검사하도록
-    /// </summary>
+    /// <summary>매 프레임마다가 아니라 0.1초에 한번씩 검사하도록</summary>
     void Update()
     {
         detectTimer += Time.deltaTime;
@@ -49,9 +45,7 @@ public class PlayerInteraction : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 범위 안에서 가장 가까운 하나만 선택
-    /// </summary>
+    /// <summary>범위 안에서 가장 가까운 하나만 선택</summary>
     private void DetectInteractables()
     {
         if (IsDetectionPaused)
@@ -81,8 +75,6 @@ public class PlayerInteraction : MonoBehaviour
         OnSelectionChanged?.Invoke(CurrentSelection);
     }
 
-    /// <summary>
-    /// null인지 아닌지
-    /// </summary>
+    /// <summary>null인지 아닌지</summary>
     private static bool IsNull(IInteractable interactable) => (interactable as UnityEngine.Object) == null;
 }
