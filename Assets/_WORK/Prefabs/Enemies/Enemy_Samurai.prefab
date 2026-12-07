@@ -659,7 +659,7 @@ MonoBehaviour:
   obstacleLayer:
     serializedVersion: 2
     m_Bits: 2049
-  loseTargetTime: 4
+  playerMemoryDuration: 4
   nearbyDetectionRadius: 2.8
   nearbyNoticeDelay: 1.2
   visualNoticeDelay: 0.6
@@ -687,8 +687,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 04f6e497d35db5c489ae6960ad3d365b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CombatFeedback
-  entity: {fileID: 8989503752787883987}
-  deathblowEffectOffset: {x: 0, y: 1.1, z: 0.1}
 --- !u!195 &7229995371599756971
 NavMeshAgent:
   m_ObjectHideFlags: 0

@@ -30,9 +30,7 @@ public class LoadingScene : MonoBehaviour
         SetProgress(0f);
     }
 
-    /// <summary>
-    /// 로딩완료시 조금 남겨뒀다가 실행하는 함수
-    /// </summary>
+    /// <summary>로딩완료시 조금 남겨뒀다가 실행하는 함수</summary>
     public async Awaitable PlayCompletion()
     {
         const float fillDuration = 1.45f;
@@ -45,9 +43,7 @@ public class LoadingScene : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 진행도 실제 반영
-    /// </summary>
+    /// <summary>진행도 실제 반영</summary>
     public void SetProgress(float progress)
     {
         slider.normalizedValue = progress;

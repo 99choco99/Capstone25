@@ -66,7 +66,7 @@ public class BossDeathblow : MonoBehaviour
 
         Transform point = Target.LockOnPoint != null ? Target.LockOnPoint : Target.transform;
         Vector3 focus = focusCamera.WorldToViewportPoint(point.position);
-        depthOfField.focusDistance.value = Mathf.Max(0.1f, focus.z);
+        depthOfField.focusDistance.value = focus.z;
         if (vignette != null)
             vignette.center.value = new Vector2(Mathf.Clamp01(focus.x), Mathf.Clamp01(focus.y));
         finalCutFocus.weight = 1f;

@@ -4,11 +4,12 @@ using SoundEffectManager;
 using UnityEngine;
 
 [RequireComponent(typeof(Player))]
-public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefenser
+public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefender
 {
     private Player player;
 
     public Faction OwnerFaction => Faction.PlayerTeam;
+
     public Weapon CurrentWeapon { get; private set; }
 
     [Header("공격 데이터")]
@@ -18,6 +19,7 @@ public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefenser
 
     [Header("방어 설정")]
     [SerializeField, Range(0f, 180f)] private float guardAngle = 120f;
+    internal float GuardAngle => guardAngle;
 
     private readonly HashSet<IDamageable> hitTargets = new();
     private float nextAttackTime;
@@ -42,7 +44,6 @@ public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefenser
     {
         CloseHitWindow();
         CurrentAttack = attackData;
-        player.Motor.PrepareAttackReach(attackData);
         CurrentWeapon.ResetHitPoints();
     }
 
@@ -80,16 +81,22 @@ public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefenser
 
     //======================== 공격 접촉과 반응 ===========================
 
-    /// <summary>
-    /// 무기가 상대에게 닿았을 때 데미지 파이프라인 시작점
-    /// </summary>
+    /// <summary>넉백 뒤 첫타가 닿을 거리. 패링 반동도 평타 첫타의 기본 사거리를 쓴다.</summary>
+    internal static float GetFirstAttackGap()
+    {
+        Player player = Player.Instance;
+        PlayerAttackData firstAttack = player != null ? player.Combat.FirstAttackData : null;
+        return firstAttack != null ? firstAttack.PreferredStartDistance : 0f;
+    }
+
+    /// <summary>무기가 상대에게 닿았을 때 데미지 파이프라인 시작점</summary>
     public void OnWeaponHit(IDamageable target, Collider targetCollider, Weapon weapon, Vector3 hitPoint)
     {
         if (CurrentAttack == null)
             return;
 
         Vector3 hitDirection = targetCollider.transform.position - transform.position;
-        DamageRequest request = new (weapon, CurrentAttack, hitPoint, hitDirection, player.Stats.DamageScale);
+        DamageRequest request = new (weapon, CurrentAttack, hitPoint, hitDirection, CurrentAttack.TargetGap, attackMultiplier: player.Stats.DamageRatio);
 
         if (!hitTargets.Add(target))
             return;
@@ -98,7 +105,7 @@ public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefenser
             return;
 
         Enemy enemy = targetCollider.GetComponentInParent<Enemy>();
-        player.Motor.ApplyAttackContact(enemy, result);
+        player.Motor.PrepareAnimPush(enemy != null ? enemy.Motor : null, result);
 
         if (HitStopManager.Instance != null)
             HitStopManager.Instance.HitStop(result);
@@ -110,10 +117,10 @@ public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefenser
 
     //============ 공격 종료와 재공격 대기 ============
 
-    public void CloseHitWindow(bool preservePressure = false)
+    public void CloseHitWindow(bool keepAnimPush = false)
     {
-        if (!preservePressure)
-            player.Motor.StopAttackPressure();
+        if (!keepAnimPush)
+            player.Motor.StopAnimPush();
         if (CurrentWeapon != null)
             CurrentWeapon.CloseHitWindow();
 
@@ -123,10 +130,9 @@ public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefenser
             AttackEnded?.Invoke();
     }
 
-    public void EndAttack(bool preservePressure = false)
+    public void EndAttack(bool keepAnimPush = false)
     {
-        player.Motor.StopAttackReach();
-        CloseHitWindow(preservePressure);
+        CloseHitWindow(keepAnimPush);
         CurrentAttack = null;
     }
 
@@ -139,23 +145,12 @@ public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefenser
 
     //============ 방어와 압박 수신 ============
 
+    /// <summary>방어를 어떻게 할건지 정함</summary>
     public DefenseType DecideDefense(in DamageRequest request)
     {
         if (player.StateMachine?.CurrentState is not PlayerGuardState guardState)
             return DefenseType.None;
 
         return DefenseRules.GetDefenseResult(guardState.GetDefense(), request, transform.forward, guardAngle);
-    }
-
-    public bool CanReceiveAttackPressure(Vector3 hitDirection, DefenseType defense)
-    {
-        if (!player.isActiveAndEnabled || !player.Motor.Controller.enabled || !player.Stats.CanAct || player.Stats.IsInvincible || player.Execution.IsExecuting)
-            return false;
-
-        PlayerState currentState = player.StateMachine?.CurrentState;
-        if (defense == DefenseType.None)
-            return currentState is PlayerHitState || (currentState is PlayerGuardState guardState && guardState.IsRecoveringFromHit);
-
-        return currentState is PlayerGuardState && DefenseRules.IsFrontAttack(transform.forward, hitDirection, guardAngle);
     }
 }

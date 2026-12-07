@@ -15,10 +15,9 @@ public static partial class CombatReachBaker
     //============ 칼의 경로와 모션 전진량 ============
 
     /// <summary>타격창 안에서 칼이 지나간 경로를 기록. 가드 후속타를 잴 때는 첫 타격창의 접촉 시점도 기록</summary>
-    private static List<Sweep> SampleAttack(PreviewRig preview, AttackData entry, AnimationClip entryClip = null,
-        GuardClip guardClip = null, List<GuardFrame> contactFrames = null)
+    private static void SampleAttack(PreviewRig preview, AttackData entry, AnimationClip entryClip, GuardClip guardClip,
+        List<Sweep> sweeps = null, List<GuardFrame> contactFrames = null)
     {
-        List<Sweep> sweeps = new();
         preview.ResetPose();
         Pose rootPose = Pose.identity;
         Animator animator = preview.animator;
@@ -28,7 +27,9 @@ public static partial class CombatReachBaker
         while (attack != null && visited.Add(attack))
         {
             AnimationClip clip = (attack == entry ? entryClip : null) ?? ResolveClip(preview.controller, attack.animationStateName);
-            if (attack.ActiveStartFrame < 0f || attack.RecoveryStartFrame <= attack.ActiveStartFrame || attack.RecoveryStartFrame / AttackData.FrameRate > clip.length + SampleStep)
+            float firstHitFrame = attack.ActiveStartFrame;
+            float recoveryStartFrame = attack.RecoveryStartFrame;
+            if (firstHitFrame < 0f || recoveryStartFrame <= firstHitFrame || recoveryStartFrame / AttackData.FrameRate > clip.length + SampleStep)
                 throw new InvalidOperationException($"{attack.name}: 타격창 프레임 오류");
 
             EnemyAttackData enemyAttack = attack as EnemyAttackData;
@@ -66,7 +67,7 @@ public static partial class CombatReachBaker
                         contactFrame = new GuardFrame { frame = frame, root = rootPose };
                         contactFrames.Add(contactFrame);
                     }
-                    RecordBladeSweeps(points, previousPositions, sweeps, attack, guardClip, previousFrame, frame, contactFrame);
+                    RecordBladeSweeps(points, previousPositions, sweeps, firstHitFrame, guardClip, previousFrame, frame, contactFrame);
                 }
             }
             finally
@@ -79,10 +80,9 @@ public static partial class CombatReachBaker
                 break;
             attack = enemyAttack.NextComboAttack;
         }
-        return sweeps;
     }
 
-    private static void RecordBladeSweeps(List<WeaponPoint> points, Vector3[] previousPositions, List<Sweep> sweeps, AttackData attack,
+    private static void RecordBladeSweeps(List<WeaponPoint> points, Vector3[] previousPositions, List<Sweep> sweeps, float firstHitFrame,
         GuardClip guardClip, float previousFrame, float frame, GuardFrame contactFrame)
     {
         for (int i = 0; i < points.Count; i++)
@@ -93,25 +93,37 @@ public static partial class CombatReachBaker
             for (int w = 0; w < windows.Length; w++)
             {
                 (float start, float end) = windows[w];
-                if (previousFrame >= end || frame < start)
+                if (!AttackHitWindow.TryGetSweepRatios(previousFrame, frame, start, end, out float startRatio, out float endRatio))
                     continue;
 
-                float startRatio = Mathf.InverseLerp(previousFrame, frame, start);
-                float endRatio = Mathf.InverseLerp(previousFrame, frame, end);
                 Vector3 from = startRatio > 0f ? Vector3.Lerp(previous, current, startRatio) : previous;
                 Vector3 to = endRatio < 1f ? Vector3.Lerp(previous, current, endRatio) : current;
                 Sweep sweep = new(from, to, points[i].radius) { pointName = points[i].label };
-                sweeps.Add(sweep);
+                sweeps?.Add(sweep);
                 contactFrame?.blades.Add((sweep, startRatio, endRatio));
-                if (guardClip != null && start == attack.ActiveStartFrame)
+                if (guardClip != null && start == firstHitFrame)
                     guardClip.AddBlade(sweep, startRatio, endRatio);
             }
             previousPositions[i] = current;
         }
     }
 
+    internal sealed class ForwardCurve
+    {
+        public float lastFrame;
+        public float[] forward;
+
+        public float Evaluate(float frame)
+        {
+            float sample = Mathf.Clamp01(frame / lastFrame) * (forward.Length - 1);
+            int from = (int)sample;
+            int to = Mathf.Min(from + 1, forward.Length - 1);
+            return Mathf.LerpUnclamped(forward[from], forward[to], sample - from);
+        }
+    }
+
     /// <summary>원본 모션의 프레임별 전진량을 누적합니다. 뒤로 간 거리는 음수로 반영합니다.</summary>
-    private static CombatReachDatabase.Advance SampleAdvance(PreviewRig preview, AttackData attack, AnimationClip clip)
+    private static ForwardCurve SampleForwardCurve(PreviewRig preview, AttackData attack, AnimationClip clip)
     {
         Animator animator = preview.animator;
         float duration = Mathf.Min(clip.length, attack.totalFrames / AttackData.FrameRate);
@@ -119,18 +131,17 @@ public static partial class CombatReachBaker
         if (steps < 1)
             throw new InvalidOperationException($"{attack.name}: 전진량을 측정할 클립 길이가 없습니다.");
 
-        CombatReachDatabase.Advance advance = new()
+        ForwardCurve forwardCurve = new()
         {
-            attack = attack,
             lastFrame = duration * AttackData.FrameRate,
             forward = new float[steps + 1]
         };
-        PlayableGraph graph = PlayableGraph.Create("AttackAdvanceBake");
+        PlayableGraph graph = PlayableGraph.Create("AttackForwardBake");
         try
         {
             preview.ResetPose();
             Pose rootPose = Pose.identity;
-            PlaySampleClip(graph, animator, clip, "Advance");
+            PlaySampleClip(graph, animator, clip, "ForwardCurve");
             graph.Evaluate(0f);
             preview.SetPose(rootPose);
             float step = duration / steps;
@@ -140,7 +151,7 @@ public static partial class CombatReachBaker
                 Vector3 delta = animator.deltaPosition;
                 Vector3 forward = Vector3.ProjectOnPlane(rootPose.rotation * Vector3.forward, Vector3.up).normalized;
                 float distance = Vector3.Dot(delta, forward);
-                advance.forward[i] = advance.forward[i - 1] + distance;
+                forwardCurve.forward[i] = forwardCurve.forward[i - 1] + distance;
                 rootPose.position += delta;
                 rootPose.rotation *= animator.deltaRotation;
                 preview.SetPose(rootPose);
@@ -151,7 +162,7 @@ public static partial class CombatReachBaker
             if (graph.IsValid())
                 graph.Destroy();
         }
-        return advance;
+        return forwardCurve;
     }
 
     private struct WeaponPoint
@@ -167,7 +178,7 @@ public static partial class CombatReachBaker
         if (attack.HasHitWindow || attack is not EnemyAttackData enemy)
             return attack.RecoveryStartFrame;
 
-        float speed = enemy.AnimationSpeed * enemy.GetPlaySpeed(1f);
+        float speed = enemy.GetPlaySpeed(1f);
         float comboFrame = enemy.NextComboStartFrame > 0f ? enemy.NextComboStartFrame : enemy.totalFrames - AttackData.FrameRate * speed * AnimationController.AttackTransitionDuration;
         return Mathf.Max(enemy.RecoveryStartFrame, comboFrame);
     }
@@ -183,7 +194,7 @@ public static partial class CombatReachBaker
         foreach (AttackHitWindow window in enemyAttack.hitWindows)
             if (window != null && window.Includes(window.startFrame, slot))
                 windows.Add((window.startFrame, window.endFrame));
-        return windows.Count > 0 ? windows.ToArray() : Array.Empty<(float start, float end)>();
+        return windows.ToArray();
     }
 
     //============ 클립과 미리보기 모델 ============
@@ -229,6 +240,7 @@ public static partial class CombatReachBaker
         private readonly Transform sourceRoot;
         private readonly Weapon[] weapons;
         private readonly Dictionary<Transform, Transform> map = new();
+        private readonly List<(Transform weapon, Transform hand, Pose offset)> weaponGrips = new();
         private readonly List<(Transform transform, Vector3 position, Quaternion rotation)> initialLocalPoses = new();
         private readonly List<GameObject> sceneRoots = new();
         private readonly Scene scene;
@@ -255,6 +267,7 @@ public static partial class CombatReachBaker
                 animator.fireEvents = false;
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
                 animatorLocalPose = new Pose(animator.transform.localPosition, animator.transform.localRotation);
+                ReadWeaponGrips();
             }
             catch { Dispose(); throw; }
         }
@@ -281,30 +294,48 @@ public static partial class CombatReachBaker
             return copy;
         }
 
-        public TargetCapsule CreateTargetCapsule(CombatReachDatabase.Body body)
+        public TargetCapsule CreateTargetCapsule(Body body)
         {
             GameObject target = new("Reach Target") { hideFlags = HideFlags.HideAndDontSave };
             sceneRoots.Add(target);
             return new TargetCapsule(scene, target, body);
         }
 
+        // 손 본의 자식인 무기는 계층 복제로 충분하다. 별도 오브젝트인 쌍검만 프리팹의 손 연결을 읽는다.
+        private void ReadWeaponGrips()
+        {
+            const Axis allAxes = Axis.X | Axis.Y | Axis.Z;
+            foreach (Weapon weapon in weapons)
+            {
+                if (!weapon.TryGetComponent(out ParentConstraint grip) || !grip.enabled || !grip.constraintActive || grip.weight == 0f)
+                    continue;
+                if (grip.sourceCount != 1 || grip.weight != 1f || grip.translationAxis != allAxes || grip.rotationAxis != allAxes)
+                    throw new InvalidOperationException($"{weapon.name}: 한 손에 위치·회전이 완전히 고정된 ParentConstraint만 측정할 수 있습니다.");
+
+                ConstraintSource source = grip.GetSource(0);
+                if (source.weight != 1f || source.sourceTransform == null || !map.TryGetValue(source.sourceTransform, out Transform hand))
+                    throw new InvalidOperationException($"{weapon.name}: 공격자 내부의 손 본 하나를 가중치 1로 지정해야 합니다.");
+
+                Pose offset = new(grip.GetTranslationOffset(0), Quaternion.Euler(grip.GetRotationOffset(0)));
+                weaponGrips.Add((map[weapon.transform], hand, offset));
+            }
+        }
+
         public List<WeaponPoint> GetWeaponPoints(AttackData attack)
         {
             List<WeaponPoint> points = new();
             HashSet<string> labels = new();
-            bool hasMatchingHitPoint = false;
             foreach (Weapon weapon in weapons)
             {
                 if (weapon.HitPoints == null || (attack is EnemyAttackData enemy && weapon.WeaponGroup != enemy.WeaponGroup))
                     continue;
 
                 (float start, float end)[] windows = GetHitWindows(attack, weapon.Slot);
+                if (windows.Length == 0)
+                    continue;
                 foreach (Transform point in weapon.HitPoints)
                 {
                     if (point == null)
-                        continue;
-                    hasMatchingHitPoint = true;
-                    if (windows.Length == 0)
                         continue;
                     string name = weapon.Slot == WeaponSlot.Any ? point.name : $"{weapon.Slot}/{point.name}";
                     string label = name;
@@ -313,8 +344,8 @@ public static partial class CombatReachBaker
                     points.Add(new WeaponPoint { transform = map[point], label = label, radius = weapon.HitCheckRadius, windows = windows });
                 }
             }
-            if (attack.HasHitWindow && !hasMatchingHitPoint)
-                throw new InvalidOperationException($"{sourceRoot.name}/{attack.name}: 무기 판정점이 없습니다.");
+            if (attack.HasHitWindow && points.Count == 0)
+                throw new InvalidOperationException($"{sourceRoot.name}/{attack.name}: 타격창에 사용할 무기 판정점이 없습니다. 무기 그룹·슬롯과 판정점 연결을 확인하세요.");
             return points;
         }
 
@@ -333,6 +364,10 @@ public static partial class CombatReachBaker
             if (animator.transform != root)
                 animator.transform.SetLocalPositionAndRotation(animatorLocalPose.position, animatorLocalPose.rotation);
             root.SetPositionAndRotation(rootPose.position, rootPose.rotation);
+
+            // 수동 클립 샘플링은 런타임의 Constraint 갱신을 거치지 않는다. 칼끝을 읽기 전에 복제 무기를 손에 맞춘다.
+            foreach ((Transform weapon, Transform hand, Pose offset) in weaponGrips)
+                weapon.SetPositionAndRotation(hand.position + hand.rotation * offset.position, hand.rotation * offset.rotation);
         }
 
         public void Dispose()

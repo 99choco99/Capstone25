@@ -14,19 +14,15 @@ MonoBehaviour:
   m_EditorClassIdentifier:
   damage: 144
   postureDamage: 36
-  GuardPostureDamage: 36
-  ParryPostureDamage: 18
-  DeflectedPostureDamage: 30
+  ReflectedPostureDamage: 30
   impactLevel: 3
-  impactProfile: {fileID: 11400000, guid: c579458527bc4196941c8984e127bbfe, type: 2}
+  heavyGuardKnockbackDistance: 3
   type: 0
-  deflectResponse: 0
+  parryResponse: 1
   NextComboAttack: {fileID: 0}
-  NextAttackIfBlocked: {fileID: 0}
   NextComboStartFrame: 0
   WindUpResistanceStartFrame: 3
   animationClip: {fileID: 7400000, guid: 852a4afd766012240bd4e7d0f8b76bcd, type: 2}
-  ResponseOpportunityDuration: 0.90000000
   animationStateName: DelayedAttack
   animationSpeed: 1
   totalFrames: 44
@@ -92,14 +88,12 @@ MonoBehaviour:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
-  maxDistance: 2.1
+  maxDistance: 2.55
   attackWeight: 28
-  allowedSituations: 11
+  allowedSituations: 7
   RequireContactForCombo: 0
-  minStartDistance: 1.28
-  NextAttackIfParried: {fileID: 0}
+  minStartDistance: 2.175
   weaponGroup: 0
-  preferredStartDistance: 1.58
   startRangeMargin: 0
   patternType: 5
   hitWindows:
@@ -107,4 +101,3 @@ MonoBehaviour:
     startFrame: 15
     endFrame: 22
     damageMultiplier: 1
-  maxStartDistance: 1.88

@@ -1119,7 +1119,7 @@ MonoBehaviour:
   - {fileID: 7403682945928182746}
   - {fileID: 1590547477565805338}
   - {fileID: 5075732150275843201}
-  hitGroup: 0
+  weaponGroup: 0
   attackTrailPrefab: {fileID: 9600000, guid: b446bc0e8d7440e28a05367758d2d0d8, type: 3}
   weaponSlot: 0
 --- !u!114 &1219094685
@@ -4505,7 +4505,7 @@ MonoBehaviour:
   visualNoticeDelay: 0.6
   nearbyDetectionRadius: 2.8
   nearbyNoticeDelay: 1.2
-  loseTargetTime: 4
+  playerMemoryDuration: 4
 --- !u!4 &2554461148528159010
 Transform:
   m_ObjectHideFlags: 0
@@ -7010,8 +7010,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 04f6e497d35db5c489ae6960ad3d365b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CombatFeedback
-  entity: {fileID: 8989503751607189071}
-  deathblowEffectOffset: {x: 0, y: 1.1, z: 0.1}
 --- !u!1 &8483541806533704476
 GameObject:
   m_ObjectHideFlags: 0

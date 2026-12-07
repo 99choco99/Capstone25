@@ -18,9 +18,7 @@ MonoBehaviour:
   deathblowGraceTime: 2
   exp: 5
   combatRange: 3.6
-  combatExitRangeMultiplier: 1.4
-  rangedAttackDistance: 4.3333334
-  spacingSpeed: 2.5
+  CloseCombatDistance: 3.3125
   pattern:
   - {fileID: 11400000, guid: dcd2a17b05024bd0b425af533cccf961, type: 2}
   - {fileID: 11400000, guid: 7dfc6eb2463454e7213abf1fc63f5a68, type: 2}
@@ -30,35 +28,23 @@ MonoBehaviour:
   - {fileID: 11400000, guid: cd654ee7de1f3cebf899dbf7378928a9, type: 2}
   - {fileID: 11400000, guid: d71c79c091d275736b2833c2249cf520, type: 2}
   - {fileID: 11400000, guid: 11edb37c9eac32ab979ec1f6d6352e66, type: 2}
-  retreat: {fileID: 11400000, guid: cd654ee7de1f3cebf899dbf7378928a9, type: 2}
-  minimumRetreatJumpDistance: 1.25
+  - {fileID: 11400000, guid: 8c4e88492232b78bb4024c5bc3ce7f2a, type: 2}
   parryChance: 0.3
-  normalGuardChance: 0.55
+  guardChance: 0.55
   defenseReactionTime: 0.04
   guardFrame: 4
   ParryIncrement: 0.15
   guardLeadTime: 0.11
-  hitGuardRecoveryDuration: 0.12
+  guardHoldDuration: 0.12
   combatRotationSpeed: 15
   chaseAngularSpeed: 400
   chaseSpeed: 2.5
-  strafeSpeed: 0.7
-  observationDistance: 4.8
-  strafeArcAngle: 40
-  strafeStepDistance: 1.15
-  maxStrafeTime: 1.3
-  strafePauseTime: 0.25
-  strafeRefreshTime: 0.25
+  strafeSpeed: 1.4
+  strafeChaseMargin: 2.3
   strafeSampleDistance: 1.5
-  strafeRetryTime: 0.5
-  reactionRange: 2.7
   threatAngle: 180
   guardAngle: 90
-  minimumApproachDistance: 1.35
-  approachRetryDelay: 1.2
   Timeout: 3
   chaseRetryDelay: 2.5
-  burstApproachSpeed: 3.4
-  burstApproachAcceleration: 20
   locomotionWalkSpeed: 2.54
   locomotionRunSpeed: 3.75

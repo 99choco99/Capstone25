@@ -36,16 +36,12 @@ public class Enemy : MonoBehaviour
 
     public bool IsReturningHome => StateMachine != null && StateMachine.CurrentState is EnemyReturnState;
 
-    /// <summary>사망·그로기·인살 중이 아니어서 능동적으로 행동하거나 전투 보정을 유지할 수 있는 상태</summary>
-    internal bool CanAct => Stats.CanAct && !IsBeingExecuted;
+    /// <summary>행동하거나 전투 보정을 유지할 수 있는 상태</summary>
+    internal bool CanAct => isActiveAndEnabled && Stats.CanAct && !IsBeingExecuted && !Stats.IsInvincible;
 
     internal bool CanBeDeathblowTarget => StateMachine != null && !IsDead && !IsBeingExecuted && !IsReturningHome;
 
-    /// <summary>공격 전진 보정과 접촉 후 밀림에 공통으로 적용하는 대상 조건.</summary>
-    internal bool CanBeAttackMovementTarget => isActiveAndEnabled && Stats.CanAct && !Stats.IsInvincible;
-
     [Header("귀환")]
-    [Tooltip("플레이어를 놓치면 생성 위치로 돌아갑니다. 기존 일반 적 프리팹에만 사용합니다.")]
     [SerializeField] private bool returnToSpawn;
     public Vector3 SpawnPosition { get; private set; }
     public Quaternion SpawnRotation { get; private set; }
@@ -81,7 +77,7 @@ public class Enemy : MonoBehaviour
 
     private void OnEnable()
     {
-        Stats.OnDamage += HandleDamage;
+        Stats.OnDamage += HandleDamageReceived;
         Stats.OnHealthDepleted += EnterGroggy;
         Stats.OnPostureBroken += EnterGroggy;
         Stats.OnDeath += HandleDeath;
@@ -90,7 +86,7 @@ public class Enemy : MonoBehaviour
     private void OnDisable()
     {
         wasEngaged = false;
-        Stats.OnDamage -= HandleDamage;
+        Stats.OnDamage -= HandleDamageReceived;
         Stats.OnHealthDepleted -= EnterGroggy;
         Stats.OnPostureBroken -= EnterGroggy;
         Stats.OnDeath -= HandleDeath;
@@ -112,17 +108,16 @@ public class Enemy : MonoBehaviour
     /// <summary>대상 기억이 끝나면 귀환 상태로 전환합니다. 피격·그로기·인살은 중단하지 않습니다.</summary>
     private void ReturnToSpawn()
     {
-        if (!returnToSpawn || IsReturningHome || !CanAct
-            || StateMachine.CurrentState == null || StateMachine.CurrentState is EnemyHitState)
+        if (!CanAct || StateMachine.CurrentState == null || StateMachine.CurrentState is EnemyHitState)
             return;
 
         wasEngaged = false;
-        Sense.ForgetTarget();
+        Sense.ForgetPlayer();
         StateMachine.TransitionTo(StateMachine.EnemyReturnState);
     }
 
-    /// <summary>피격 시 호출되는 함수</summary>
-    private void HandleDamage(DamageResult result)
+    /// <summary>피격 시 호출되는 함수, 넉백 두번째 지점</summary>
+    private void HandleDamageReceived(DamageResult result)
     {
         if (!Stats.CanAct)
             return;
@@ -133,7 +128,8 @@ public class Enemy : MonoBehaviour
             Sense.Alert(result.Request.Attacker.transform.position);
 
         StateMachine.CurrentState?.OnHit(result);
-        Motor.StartKnockback(result);
+        if (StateMachine.CurrentState is EnemyHitState or EnemyGuardState)
+            Motor.StartKnockback(result);
     }
 
     /// <summary>HP 소진 또는 체간 붕괴 시 Groggy 전환</summary>

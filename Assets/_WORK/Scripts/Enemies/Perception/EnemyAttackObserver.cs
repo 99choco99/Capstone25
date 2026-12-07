@@ -89,7 +89,7 @@ public class EnemyAttackObserver : MonoBehaviour
     internal bool IsObservedPlayer(GameObject attacker) => player != null && attacker == player.gameObject;
 
     /// <summary>player공격이 닿을만한가?</summary>
-    public bool IsAttackInRange() => IsPlayerAttacking && player != null && IsInReactionRange();
+    public bool IsAttackInRange() => IsPlayerAttacking && player != null && IsInReactionRange(player.Combat.CurrentAttack);
 
     /// <summary>가드를 유지할 상황인지 확인</summary>
     public bool HasContinuingAttackThreat()
@@ -97,20 +97,20 @@ public class EnemyAttackObserver : MonoBehaviour
         if (player == null || player.StateMachine?.CurrentState is not PlayerAttackState attackState)
             return false;
 
-        return attackState.HasAttackContinuation && IsInReactionRange();
+        return IsInReactionRange(attackState.ContinuationAttack);
     }
 
     /// <summary>공격에 반응할 수 있는 거리인지 및 서로 마주보고 있는지 체크</summary>
-    private bool IsInReactionRange()
+    private bool IsInReactionRange(PlayerAttackData attack)
     {
-        if (!sense.CanSeeTarget)
+        if (attack == null || attack.enemyReactionRange <= 0f || !sense.CanSeePlayer)
             return false;
 
         Vector3 playerToEnemy = transform.position - player.transform.position;
         playerToEnemy.y = 0f;
 
-        float sqrDistance = playerToEnemy.sqrMagnitude;
-        if (sqrDistance > data.reactionRange * data.reactionRange)
+        float reactionRange = attack.enemyReactionRange;
+        if (playerToEnemy.sqrMagnitude > reactionRange * reactionRange)
             return false;
 
         bool isEnemyFacingPlayer = DefenseRules.IsFrontAttack(transform.forward, playerToEnemy, data.guardAngle);

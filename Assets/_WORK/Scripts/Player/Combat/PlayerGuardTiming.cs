@@ -12,14 +12,10 @@ public sealed class PlayerGuardTiming
 
     public float StartTime { get; private set; } = float.NegativeInfinity;
 
-    /// <summary>
-    /// 가드 첫 진입시
-    /// </summary>
+    /// <summary>가드 첫 진입시</summary>
     public void TimerStart(float time) => StartTime = time;
 
-    /// <summary>
-    /// 가드 입력을 받을 수 있는지?
-    /// </summary>
+    /// <summary>가드 입력을 받을 수 있는지?</summary>
     public bool CanAcceptPress(float time) => time >= nextPressTime;
 
     /// <summary>
@@ -36,9 +32,7 @@ public sealed class PlayerGuardTiming
         nextPressTime = time + settings.GuardRepeatInputStartTime;
     }
 
-    /// <summary>
-    /// GuardHit 판정 이후 타이머들 처리하는 함수
-    /// </summary>
+    /// <summary>GuardHit 판정 이후 타이머들 처리하는 함수</summary>
     public void AfterGuardHit(float time, in DamageResult result, CombatSettings settings)
     {
         // 한 번 눌러 막거나 패링에 성공하면 다음 타는 정상 패링 창을 준다. 연타 끝의 일반 가드는 기록을 유지한다.
@@ -52,9 +46,7 @@ public sealed class PlayerGuardTiming
         nextPressTime = time + settings.GetGuardReinputDelay(result);
     }
 
-    /// <summary>
-    /// 방어의 결정 결과를 반환
-    /// </summary>
+    /// <summary>방어의 결정 결과를 반환</summary>
     public DefenseType GetAvailableDefense(float time, bool held)
     {
         // 가드 판정이 열려있는지?
@@ -63,23 +55,19 @@ public sealed class PlayerGuardTiming
 
         // 가드가 가능한 상태인지
         if (StartTime != float.NegativeInfinity && held)
-            return DefenseType.NormalGuard;
+            return DefenseType.Guard;
 
         return DefenseType.None;
     }
 
-    /// <summary>
-    /// 가드 끝
-    /// </summary>
+    /// <summary>가드 끝</summary>
     public void End()
     {
         StartTime = float.NegativeInfinity;
         parryUntil = float.NegativeInfinity;
     }
 
-    /// <summary>
-    /// 타이머 및 각 설정 초기화
-    /// </summary>
+    /// <summary>타이머 및 각 설정 초기화</summary>
     public void Reset()
     {
         End();

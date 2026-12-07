@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-/// <summary>공통 전투 수치. 에셋 한 곳에서 조절</summary>
+/// <summary>공통 전투 수치와 공격별 타격 반응. 에셋 한 곳에서 조절</summary>
 public sealed class CombatSettings : ScriptableObject
 {
     private static CombatSettings current;
@@ -25,12 +25,6 @@ public sealed class CombatSettings : ScriptableObject
     [Tooltip("타격을 막는 장애물 레이어. 보스방 이동 제한은 제외.")]
     public LayerMask HitObstacleLayers = 1; // Default
 
-    [Header("연격 도달 보정")]
-    [InspectorName("직전 접촉 간격 보정 한도 (유닛)"), Min(0f)] public float AttackReachMaxExtraDistance = 1.1f;
-    [InspectorName("원본 전진량 대비 최대 배율"), Min(1f)] public float AttackReachMaxForwardMultiplier = 2f;
-    [InspectorName("상대별 접촉 기억 시간 (초)"), Min(0f)] public float AttackReachContactMemoryDuration = 1f;
-    public float AttackReachExtraDistance => AttackReachMaxForwardMultiplier > 1f ? AttackReachMaxExtraDistance : 0f;
-
     [Header("넉백")]
     public KnockbackSettings Knockback = new();
 
@@ -43,36 +37,28 @@ public sealed class CombatSettings : ScriptableObject
     [InspectorName("반복 방어 효과 유지 시간"), Min(0f)] public float GuardRepeatEffectDuration = 0.6f;
     [InspectorName("중간 가드 반동 후 재방어 허용"), Min(0f)] public float GuardReinputMediumDelay = 0.4f;
     [InspectorName("강한 가드 반동 후 재방어 허용"), Min(0f)] public float GuardReinputHeavyDelay = 0.8f;
-    [InspectorName("강한 패링 반동 후 재방어 허용"), Min(0f)] public float ParryReinputHeavyDelay = 0.3f;
     [InspectorName("가드 입력 직후 제자리 유지 시간"), Min(0f)] public float GuardInputLockTime = 0.12f;
     [InspectorName("플레이어 가드 후 행동 대기"), Min(0f)] public float PlayerGuardRecoveryDuration = 0.5f;
     [InspectorName("플레이어 패링 후 행동 대기"), Min(0f)] public float PlayerParryRecoveryDuration = 0.2f;
-    [UnityEngine.Serialization.FormerlySerializedAs("HeavyGuardReactionDuration")]
-    [InspectorName("강한 끝타 방어 자세의 표시 시간"), Min(0f)] public float HeavyGuardAnimHoldTime = 0.4f;
 
     [Header("적 거리 여유 (유닛)")]
-    [InspectorName("거리 비교"), Min(0f)] public float EnemyDistanceTolerance = 0.2f;
-    [InspectorName("간격 유지"), Min(0f)] public float EnemySpacingTolerance = 0.45f;
-    [InspectorName("이동 도착"), Min(0f)] public float EnemyArrivalTolerance = 0.1f;
+    [Tooltip("적의 후속타·이동 거리 판정에 쓰는 공통 여유 거리(m)")]
+    [InspectorName("공통 거리 여유"), Min(0f)] public float EnemyDistanceMargin = 0.2f;
 
-    /// <summary>적의 가드·패링 후 반응 시간을 관리합니다.</summary>
+    /// <summary>적이 패링으로 반격을 예약한 뒤, 반격을 고르기까지 기다리는 시간.</summary>
     [Header("적 공통 AI (게임 시간 / 초)")]
-    [Min(0f)] public float EnemyGuardReactionDuration = 0.2f;
     [Min(0f)] public float EnemyParryReactionDuration = 0.13333334f;
     [Tooltip("연속 방어를 판단하는 간격. 첫 방어 반응 시간은 별도.")]
     [Min(0f)] public float EnemyDefenseDecisionInterval = 0.1f;
+    [InspectorName("적 뒷점프 재사용 대기 (초)"), Min(0f)] public float EnemyBackstepCooldown = 8f;
 
     [Header("적 가드·패링과 반격 (게임 시간 / 초)")]
-    [InspectorName("가드 준비 유지 시간 (초)"), Min(0f)] public float EnemyGuardDuration = 0.3f;
-    [InspectorName("가드 준비 후 유지 여유 (초)"), Min(0f)] public float EnemyGuardHoldPadding = 0.1f;
-    [InspectorName("연속 가드 기억 시간 (초)"), Min(0f)] public float EnemyGuardPressureMemoryDuration = 1f;
+    [InspectorName("연속 가드 기억 시간 (초)"), Min(0f)] public float EnemyGuardChainMemoryDuration = 1f;
     [Tooltip("적의 반격 첫 타가 플레이어의 방어 복귀 뒤에 닿도록 더하는 시간.")]
-    [InspectorName("반격 첫 타 여유"), Min(0f)] public float CounterDefenseMargin = 0.05f;
+    [InspectorName("반격 첫 타 여유"), Min(0f)] public float CounterDefenseMargin = 0.1f;
 
     [Header("패링당한 공격자의 복귀")]
     [InspectorName("플레이어가 패링당한 후 행동 대기"), Min(0f)] public float PlayerParriedRecoveryDuration = 0.4f;
-    [Tooltip("패링당한 적의 최소 대기 시간. 공격별 대기가 더 길면 그 값을 씁니다.")]
-    [InspectorName("패링당한 적의 최소 행동 대기"), Min(0f)] public float ParriedRecoveryDuration = 0.35f;
     [InspectorName("적 반동 이후 행동 가능 진행도"), Range(0f, 1f)] public float EnemyReboundExitProgress = 0.6f;
 
     [Header("플레이어 회피 (게임 시간 / 초)")]
@@ -105,7 +91,6 @@ public sealed class CombatSettings : ScriptableObject
         HighHealthThreshold = 0.8f,
         MediumHealthThreshold = 0.6f,
         LowHealthThreshold = 0.4f,
-        FullHealthMultiplier = 1f,
         HighHealthMultiplier = 0.5f,
         MediumHealthMultiplier = 0.167f,
         LowHealthMultiplier = 0.0833f
@@ -131,162 +116,122 @@ public sealed class CombatSettings : ScriptableObject
 
     // 등급별 수치와 밀림 곡선의 원본은 Resources/CombatSettings 에셋이다. 새 설정이 필요하면 그 에셋을 복제한다.
     [Header("공격 등급별 반응")]
-    [InspectorName("Light - 약한 공격")]
-    public Reaction Light = new();
+    [InspectorName("Light - 약한 공격"), SerializeField]
+    private ImpactReaction light = new();
 
-    [InspectorName("Medium - 중간 공격")]
-    public Reaction Medium = new();
+    [InspectorName("Medium - 중간 공격"), SerializeField]
+    private ImpactReaction medium = new();
 
-    [InspectorName("Heavy - 강한 공격")]
-    public Reaction Heavy = new();
+    [InspectorName("Heavy - 강한 공격"), SerializeField]
+    private ImpactReaction heavy = new();
 
-    /// <summary>이번 공격 등급의 설정. None은 기존처럼 Light 연출을 쓰되 KnockBackPolicy에서 이동만 없앱니다.</summary>
-    private Reaction GetReaction(KnockBackLevel level)
+    //============================== 공격별 타격 반응 ==============================
+
+    /// <summary>이번 공격 등급의 설정.</summary>
+    public ImpactReaction GetImpactReaction(ImpactLevel impactLevel) => impactLevel switch
     {
-        return level switch
+        ImpactLevel.Medium => medium,
+        ImpactLevel.Heavy => heavy,
+        _ => light
+    };
+
+    //============================== 넉백 거리와 시간 ==============================
+
+    /// <summary>실제 전투용 넉백 반환</summary>
+    internal KnockbackSpec GetKnockback(DefenseType defense, in DamageRequest request)
+    {
+        if (request.IsHeavyAttack)
         {
-            KnockBackLevel.Medium => Medium,
-            KnockBackLevel.Heavy => Heavy,
-            _ => Light
-        };
+            // 강공격은 수비자를 멀리 밀어 공방을 끊는다.
+            if (defense != DefenseType.None)
+                return GetHeavyGuardKnockback(request.HeavyGuardKnockbackDistance);
+
+            //강공격 피격시
+            return Knockback.HeavyHit;
+        }
+
+        //일반 공방
+        return GetNormalKnockback(request.ImpactLevel, defense);
     }
 
-    public Reaction GetReaction(in DamageRequest request)
+    /// <summary>에디터에서 읽는 코드</summary>
+    public KnockbackSpec GetGuardKnockbackEditor(AttackData attack)
     {
-        return request.ImpactProfile != null && request.ImpactProfile.OverrideReactionSettings && request.ImpactProfile.Reaction != null
-            ? request.ImpactProfile.Reaction : GetReaction(request.KnockBackLevel);
+        return attack.ImpactLevel == ImpactLevel.Heavy
+            ? GetHeavyGuardKnockback(attack.HeavyGuardKnockbackDistance)
+            : GetNormalKnockback(attack.ImpactLevel, DefenseType.Guard);
     }
+
+    /// <summary>강공격일 때</summary>
+    private KnockbackSpec GetHeavyGuardKnockback(float attackKnockbackDistance)
+    {
+        return attackKnockbackDistance > 0f
+            ? new KnockbackSpec(attackKnockbackDistance, Knockback.HeavyGuard.Duration)
+            : Knockback.HeavyGuard;
+    }
+
+    /// <summary>강공격이 아닐 때 </summary>
+    private KnockbackSpec GetNormalKnockback(ImpactLevel impactLevel, DefenseType defense)
+    {
+        if (impactLevel == ImpactLevel.None)
+            return default;
+
+        KnockbackBox knockbackBox = impactLevel == ImpactLevel.Medium ? Knockback.Medium : Knockback.Light;
+        // 튕겨낸 패링은 가드 거리만큼 공격자가 대신 밀린다.
+        float duration = defense == DefenseType.None ? knockbackBox.HitDuration : knockbackBox.GuardDuration;
+        return new KnockbackSpec(0f, duration);
+    }
+
+    //============================== 방어 후 행동 시간 ==============================
+
+    // 일반 강공격은 패링해도 가드와 같은 시간에 행동을 재개한다.
+    private static bool UsesParryTiming(in DamageResult result) =>
+        result.DefenseType == DefenseType.Parry && !result.Request.IsHeavyAttack;
 
     public float GetGuardReinputDelay(in DamageResult result)
     {
-        if (result.DefenseType == DefenseType.Parry)
-            return result.Request.KnockBackLevel == KnockBackLevel.Heavy ? ParryReinputHeavyDelay : 0f;
+        if (UsesParryTiming(result))
+            return 0f;
 
-        return result.Request.KnockBackLevel switch
+        return result.Request.ImpactLevel switch
         {
-            KnockBackLevel.Medium => GuardReinputMediumDelay,
-            KnockBackLevel.Heavy => GuardReinputHeavyDelay,
+            ImpactLevel.Medium => GuardReinputMediumDelay,
+            ImpactLevel.Heavy => GuardReinputHeavyDelay,
             _ => 0f
         };
     }
 
-    public float GetPlayerDefenseRecovery(DefenseType defense)
-    {
-        return defense == DefenseType.Parry
-            ? PlayerParryRecoveryDuration : PlayerGuardRecoveryDuration;
-    }
+    public float GetPlayerDefenseRecovery(in DamageResult result) =>
+        UsesParryTiming(result) ? PlayerParryRecoveryDuration : PlayerGuardRecoveryDuration;
 
-    public float GetGuardAnimHoldTime(in DamageResult result, float recoveryDuration)
-    {
-        if (!result.Request.IsHeavyRebound)
-            return recoveryDuration;
-
-        return Mathf.Max(recoveryDuration, HeavyGuardAnimHoldTime);
-    }
+    //============================== 인스펙터 설정 묶음 ==============================
 
     [Serializable]
     public sealed class KnockbackSettings
     {
-        [InspectorName("Light / Medium 밀림 합산 한도 (0 = 제한 없음)"), Min(0f)] public float ContactSeparationDistanceLimit = 1.1f;
-        [Tooltip("공격자와 수비자의 밀림 거리를 합산합니다. 공격별 설정이 우선입니다.")]
-        [InspectorName("Heavy 밀림 합산 한도 (0 = 제한 없음)"), Min(0f)] public float HeavyContactSeparationDistanceLimit = 2.1f;
+        [InspectorName("Light - 약한 공격 밀림")] public KnockbackBox Light = new();
+        [InspectorName("Medium - 중간 공격 밀림")] public KnockbackBox Medium = new();
+        [InspectorName("강한 충격의 직격 (일반·위협 공통)")]
+        public KnockbackSpec HeavyHit;
+        [InspectorName("강공격 방어 성공 (가드·패링 공통)")] public KnockbackSpec HeavyGuard;
 
-        [InspectorName("패링당한 공격자")]
-        public KnockbackReaction Parried = new();
+        [InspectorName("패링당한 공격자의 반동 시간 (초)"), Min(0f)] public float ReboundDuration = 0.4f;
         [InspectorName("시간 대비 누적 이동 비율")]
         [Tooltip("가로는 시간 비율, 세로는 누적 이동 비율. (0, 0)에서 (1, 1)까지.")]
         public AnimationCurve MovementCurve = new(new Keyframe(0f, 0f, 0f, 3f), new Keyframe(1f, 1f, 0f, 0f)); //1 - (1-t)^3 (Cubic Ease-Out)
-
-        [InspectorName("Light - 약한 공격")]
-        public ContactReactionPreset Light = new();
-        [InspectorName("Medium - 중간 공격")]
-        public ContactReactionPreset Medium = new();
-        [InspectorName("Heavy - 강한 공격")]
-        public ContactReactionPreset Heavy = new();
-
-        public KnockbackSpec GetDefenderSpec(DefenseType defense, KnockBackLevel level, AttackImpactProfile profile, out float limit)
-        {
-            limit = level == KnockBackLevel.Heavy ? HeavyContactSeparationDistanceLimit : ContactSeparationDistanceLimit;
-            if (profile != null && profile.ContactSeparationDistanceLimit >= 0f)
-                limit = profile.ContactSeparationDistanceLimit;
-            if (defense == DefenseType.Parry && profile != null && profile.ParryContactSeparationDistanceLimit >= 0f)
-                limit = profile.ParryContactSeparationDistanceLimit;
-
-            if (level == KnockBackLevel.None)
-                return default;
-            if (profile != null && profile.Knockback != null)
-                return profile.Knockback.GetSpec(defense);
-
-            ContactReactionPreset preset = level switch
-            {
-                KnockBackLevel.Medium => Medium,
-                KnockBackLevel.Heavy => Heavy,
-                _ => Light
-            };
-            return preset.GetSpec(defense);
-        }
     }
 
+    /// <summary>직격, 가드, 패링의 기본 밀림값.</summary>
     [Serializable]
-    public sealed class ContactReactionPreset
+    public sealed class KnockbackBox
     {
-        [InspectorName("피격")] public ContactImpulse DirectHit;
-        [InspectorName("일반 가드")] public ContactImpulse Guard;
-        [InspectorName("패링")] public ContactImpulse Parry;
-        [InspectorName("누적 이동 커브 (미설정 = 공통 커브)")] public AnimationCurve MovementCurve;
-
-        public KnockbackSpec GetSpec(DefenseType defense)
-        {
-            ContactImpulse impulse = defense switch
-            {
-                DefenseType.NormalGuard => Guard,
-                DefenseType.Parry => Parry,
-                _ => DirectHit
-            };
-            AnimationCurve curve = MovementCurve != null && MovementCurve.length > 0 ? MovementCurve : null;
-            return new KnockbackSpec(impulse.Distance, impulse.Duration, curve);
-        }
-    }
-
-    [Serializable]
-    public struct ContactImpulse
-    {
-        [InspectorName("거리 (유닛)"), Min(0f)] public float Distance;
-        [InspectorName("시간 (초)"), Min(0f)] public float Duration;
-
-        public ContactImpulse(float distance, float duration)
-        {
-            Distance = distance;
-            Duration = duration;
-        }
-    }
-
-    [Serializable]
-    public sealed class KnockbackReaction
-    {
-        [InspectorName("밀림 시간 (게임 초)"), Min(0f)] public float Duration;
-        [InspectorName("Light 거리 (유닛)"), Min(0f)] public float LightDistance;
-        [InspectorName("Medium 거리 (유닛)"), Min(0f)] public float MediumDistance;
-        [InspectorName("Heavy 거리 (유닛)"), Min(0f)] public float HeavyDistance;
-        [InspectorName("누적 이동 커브 (미설정 = 공통 커브)")] public AnimationCurve MovementCurve;
-
-        public KnockbackSpec GetSpec(KnockBackLevel level)
-        {
-            float distance = level switch
-            {
-                KnockBackLevel.Light => LightDistance,
-                KnockBackLevel.Medium => MediumDistance,
-                KnockBackLevel.Heavy => HeavyDistance,
-                _ => 0f
-            };
-            AnimationCurve curve = MovementCurve != null && MovementCurve.length > 0 ? MovementCurve : null;
-            return new KnockbackSpec(distance, Duration, curve);
-        }
+        [InspectorName("피격 밀림 시간 (초)"), Min(0f)] public float HitDuration;
+        [InspectorName("가드·패링 밀림 시간 (초)"), Min(0f)] public float GuardDuration;
     }
 
     /// <summary>한 공격 등급의 경직, 연출 수치</summary>
     [Serializable]
-    public sealed class Reaction
+    public sealed class ImpactReaction
     {
         [Header("피격 경직 (게임 시간 / 초)")]
         [Tooltip("직접 맞은 뒤 행동할 수 있기까지의 시간. 밀림·모션 속도는 그대로.")]
@@ -294,42 +239,30 @@ public sealed class CombatSettings : ScriptableObject
         [InspectorName("플레이어 방어 복귀 시간"), Min(0f)] public float HitGuardRecoveryDuration = 0.2f;
 
         [Header("히트스톱 (실제 시간 / 초)")]
-        [InspectorName("직접 피격"), Min(0f)] public float DirectHitStop = 0.025f;
-        [InspectorName("일반 가드"), Min(0f)] public float GuardHitStop = 0.025f;
+        [InspectorName("일반 피격·가드"), Min(0f)] public float ContactHitStop = 0.03f;
         [InspectorName("패링"), Min(0f)] public float ParryHitStop = 0.065f;
         [InspectorName("가드 불가 공격의 직접 피격"), Min(0f)] public float SpecialHitStop = 0.04f;
 
         [Header("화면 흔들림 강도 (0이면 없음)")]
-        [InspectorName("직접 피격"), Min(0f)] public float DirectHitShake = 0.1f;
+        [InspectorName("직접 피격"), Min(0f)] public float HitShake = 0.1f;
         [InspectorName("일반 가드"), Min(0f)] public float GuardShake = 0.08f;
         [InspectorName("패링"), Min(0f)] public float ParryShake = 0.22f;
         [InspectorName("가드 불가 공격의 직접 피격"), Min(0f)] public float SpecialHitShake = 0.22f;
 
-        public float GetHitStopDuration(in DamageResult result)
+        /// <summary>DefenseType에 따라 어떤 연출값을 쓸지 설정</summary>
+        public float GetHitStopDuration(in DamageResult result) => result.DefenseType switch
         {
-            return SelectFeedbackValue(result, DirectHitStop, GuardHitStop, ParryHitStop, SpecialHitStop);
-        }
+            DefenseType.Parry => ParryHitStop,
+            DefenseType.Guard => ContactHitStop,
+            _ => result.Request.CanGuard ? ContactHitStop : SpecialHitStop
+        };
 
-        public float GetShakeStrength(in DamageResult result)
+        public float GetShakeStrength(in DamageResult result) => result.DefenseType switch
         {
-            return SelectFeedbackValue(result, DirectHitShake, GuardShake, ParryShake, SpecialHitShake);
-        }
-
-        /// <summary>확정된 방어 결과를 우선하고, 직접 피격일 때만 가드 가능 여부로 연출 수치를 구분합니다.</summary>
-        private static float SelectFeedbackValue(
-            in DamageResult result,
-            float directHit,
-            float guardHit,
-            float parry,
-            float specialHit)
-        {
-            return result.DefenseType switch
-            {
-                DefenseType.Parry => parry,
-                DefenseType.NormalGuard => guardHit,
-                _ => result.Request.CanGuard ? directHit : specialHit
-            };
-        }
+            DefenseType.Parry => ParryShake,
+            DefenseType.Guard => GuardShake,
+            _ => result.Request.CanGuard ? HitShake : SpecialHitShake
+        };
     }
 
     [Serializable]
@@ -345,18 +278,15 @@ public sealed class CombatSettings : ScriptableObject
         [InspectorName("낮은 체력 경계"), Range(0f, 1f)] public float LowHealthThreshold = 0.25f;
 
         [Header("체력 구간별 회복 배율")]
-        [InspectorName("높은 경계 초과"), Min(0f)] public float FullHealthMultiplier = 1f;
         [InspectorName("중간 경계 초과"), Min(0f)] public float HighHealthMultiplier = 0.75f;
         [InspectorName("낮은 경계 초과"), Min(0f)] public float MediumHealthMultiplier = 0.5f;
         [InspectorName("낮은 경계 이하"), Min(0f)] public float LowHealthMultiplier = 0.25f;
 
-        /// <summary>
-        /// hp 비율당 체간 회복률 가져오기
-        /// </summary>
+        /// <summary>hp 비율당 체간 회복률 가져오기</summary>
         public float GetHealthMultiplier(float hpPercentage)
         {
             if (hpPercentage > HighHealthThreshold)
-                return FullHealthMultiplier;
+                return 1f;
             if (hpPercentage > MediumHealthThreshold)
                 return HighHealthMultiplier;
             if (hpPercentage > LowHealthThreshold)

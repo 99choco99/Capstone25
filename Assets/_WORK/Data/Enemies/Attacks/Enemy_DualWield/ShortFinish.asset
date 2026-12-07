@@ -14,24 +14,19 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   damage: 96
   postureDamage: 27
-  GuardPostureDamage: 27
-  ParryPostureDamage: 13.5
-  DeflectedPostureDamage: 30
+  ReflectedPostureDamage: 30
   impactLevel: 2
-  impactProfile: {fileID: 0}
   type: 0
-  deflectResponse: 0
-  maxDistance: 2.15
+  parryResponse: 0
+  maxDistance: 2.675
   animationClip: {fileID: 7400000, guid: 2b5a0f5b011030b4e920a4795ed0cf94, type: 2}
-  ResponseOpportunityDuration: 1.26666667
+  ReboundHoldTime: 1.26666667
   animationStateName: ShortComboFinish
   animationSpeed: 1
   totalFrames: 56
   activeStartFrame: 18
   recoveryStartFrame: 35
   NextComboAttack: {fileID: 0}
-  NextAttackIfBlocked: {fileID: 0}
-  NextAttackIfParried: {fileID: 0}
   NextComboStartFrame: 0
   RequireContactForCombo: 0
   weaponGroup: 0
@@ -97,14 +92,11 @@ MonoBehaviour:
     m_PostInfinity: 2
     m_RotationOrder: 4
   patternType: 0
-  minStartDistance: 0
-  maxStartDistance: 0
-  preferredStartDistance: 1.075
-  startRangeMargin: 0.12
+  minStartDistance: 2.575
+  startRangeMargin: 0
   attackWeight: 0
   allowedSituations: 0
-  retreatDistance: 0
-  retreatClipDistance: 0
+  retreatMotionDistance: 0
   hitWindows:
   - weapon: 1
     startFrame: 18

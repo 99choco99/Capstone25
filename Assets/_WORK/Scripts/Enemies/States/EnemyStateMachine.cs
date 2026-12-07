@@ -1,6 +1,4 @@
-/// <summary>
-/// 적의 현재 행동 State와 상태 전이 관리
-/// </summary>
+/// <summary>적의 현재 행동 State와 상태 전이 관리</summary>
 public class EnemyStateMachine
 {
     public EnemyState CurrentState { get; private set; }

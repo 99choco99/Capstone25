@@ -3,21 +3,18 @@ using System.Collections.Generic;
 using UnityEngine;
 using SoundEffectManager;
 
-/// <summary>
-/// 적의 무기 판정과 방어 판정을 담당
-/// </summary>
-public class EnemyCombat : MonoBehaviour, IWeaponOwner, IDefenser
+/// <summary>적의 무기 판정과 방어 판정을 담당</summary>
+public class EnemyCombat : MonoBehaviour, IWeaponOwner, IDefender
 {
     private Enemy owner;
     private EnemyData data;
 
     public Faction OwnerFaction => Faction.EnemyTeam;
+
     public EnemyAttackData CurrentAttack { get; private set; }
 
-    /// <summary>
-    /// TargetingUI는 이 값이 true인 동안 적 위에 경고를 표시
-    /// </summary>
-    public bool IsSpecialAttack { get; private set; }
+    /// <summary>TargetingUI는 이 값이 true인 동안 적 위에 경고를 표시</summary>
+    public bool ShowWarning { get; private set; }
 
     private Weapon[] weapons;
     private AttackHitWindow[] hitWindowByWeapon;
@@ -41,29 +38,26 @@ public class EnemyCombat : MonoBehaviour, IWeaponOwner, IDefenser
     //============ 공격 준비와 타격창 ============
 
     /// <summary>새 공격을 시작할 때 공격 원본 데이터를 등록</summary>
-    public void SetAttackData(EnemyAttackData attackData)
+    public void PreparePattern(EnemyAttackData attackData)
     {
         CloseAttackHitWindow();
 
         CurrentAttack = attackData;
+        ShowWarning = attackData.Type == AttackType.Special;
+        if (!attackData.HasHitWindow)
+            return;
+
         while (hitTargetsByWindow.Count < attackData.HitWindowCount)
             hitTargetsByWindow.Add(new HashSet<IDamageable>());
 
         ClearHitTargets();
 
-        IsSpecialAttack = attackData.Type != AttackType.Normal;
-        owner.Motor.BeginAttackReach(attackData);
-        if (attackData.HasHitWindow)
-        {
-            foreach (Weapon weapon in weapons)
-                if (weapon.WeaponGroup == attackData.WeaponGroup)
-                    weapon.ResetHitPoints();
-        }
+        foreach (Weapon weapon in weapons)
+            if (weapon.WeaponGroup == attackData.WeaponGroup)
+                weapon.ResetHitPoints();
     }
 
-    /// <summary>
-    /// 피격정보 초기화
-    /// </summary>
+    /// <summary>피격정보 초기화</summary>
     private void ClearHitTargets()
     {
         foreach (var targets in hitTargetsByWindow)
@@ -74,7 +68,7 @@ public class EnemyCombat : MonoBehaviour, IWeaponOwner, IDefenser
     internal void UpdateAttackHits(float previousFrame, float currentFrame)
     {
         EnemyAttackData attack = CurrentAttack;
-        if (attack == null || !attack.HasHitWindow || currentFrame <= previousFrame)
+        if (currentFrame <= previousFrame)
             return;
 
         previousFrame = Mathf.Max(0f, previousFrame);
@@ -94,9 +88,7 @@ public class EnemyCombat : MonoBehaviour, IWeaponOwner, IDefenser
         }
     }
 
-    /// <summary>
-    /// 검 잔상과 휘두르는 소리를 타격창에 맞추는 함수
-    /// </summary>
+    /// <summary>검 잔상과 휘두르는 소리를 타격창에 맞추는 함수</summary>
     private void UpdateHitWindowEffects(int weaponIndex, AttackHitWindow hitWindow, ref bool soundPlayed)
     {
         if (hitWindow == hitWindowByWeapon[weaponIndex])
@@ -114,9 +106,7 @@ public class EnemyCombat : MonoBehaviour, IWeaponOwner, IDefenser
         soundPlayed = true;
     }
 
-    /// <summary>
-    /// 무기 판정 처리 검사
-    /// </summary>
+    /// <summary>무기 판정 처리 검사</summary>
     private bool CheckWeaponHitWindows(Weapon weapon, EnemyAttackData attack, float previousFrame, float currentFrame)
     {
         for (int index = 0; index < attack.hitWindows.Length; index++)
@@ -140,9 +130,7 @@ public class EnemyCombat : MonoBehaviour, IWeaponOwner, IDefenser
     public bool HasProcessedTarget(IDamageable target) =>
         checkingWindowIndex >= 0 && hitTargetsByWindow[checkingWindowIndex].Contains(target);
 
-    /// <summary>
-    /// 무기가 상대에게 닿았을 때 데미지 파이프라인 시작점
-    /// </summary>
+    /// <summary>무기가 상대에게 닿았을 때 데미지 파이프라인 시작점</summary>
     public void OnWeaponHit(IDamageable target, Collider targetCollider, Weapon weapon, Vector3 hitPoint)
     {
         if (CurrentAttack == null || checkingWindowIndex < 0 || target == null || targetCollider == null || weapon == null)
@@ -150,19 +138,23 @@ public class EnemyCombat : MonoBehaviour, IWeaponOwner, IDefenser
 
         AttackHitWindow window = CurrentAttack.hitWindows[checkingWindowIndex];
         Vector3 hitDirection = targetCollider.transform.position - transform.position;
-        DamageRequest request = new DamageRequest(weapon, CurrentAttack, hitPoint, hitDirection, 1f, window.damageMultiplier);
+        float targetGap = owner.StateMachine.EnemyAttackState.TargetGap;
+        DamageRequest request = new DamageRequest(weapon, CurrentAttack, hitPoint, hitDirection, targetGap, hitMultiplier: window.damageMultiplier);
 
-        // 양손이 같은 타격창을 쓰면 한 번만 소비하고, 별도 타격창이면 다시 맞을 수 있다.
         if (!hitTargetsByWindow[checkingWindowIndex].Add(target))
             return;
 
         if (!target.ReceiveDamage(request, out DamageResult result))
             return;
 
-        IsSpecialAttack = false;
+        ShowWarning = false;
 
         Player player = targetCollider.GetComponentInParent<Player>();
-        owner.Motor.ApplyAttackContact(player, result);
+        // ReceiveDamage가 패링 체간 반사까지 마친 시점이다. 강공격을 튕겨 적이 붕괴했다면 인살 거리 밖으로 밀리지 않게 한다.
+        if (player != null && result.DefenseType == DefenseType.Parry && request.IsHeavyAttack && owner.Stats.IsPostureBroken)
+            player.Motor.StopKnockback();
+
+        owner.Motor.PrepareAnimPush(player != null ? player.Motor : null, result);
 
         if (HitStopManager.Instance != null)
             HitStopManager.Instance.HitStop(result);
@@ -172,74 +164,61 @@ public class EnemyCombat : MonoBehaviour, IWeaponOwner, IDefenser
 
     //============ 공격 종료와 취소 ============
 
-    /// <summary>
-    /// 공격판정 종료
-    /// </summary>
-    public void CloseAttackHitWindow(bool preservePressure = false)
+    /// <summary>공격판정 종료</summary>
+    public void CloseAttackHitWindow(bool keepAnimPush = false)
     {
-        if (!preservePressure)
-            owner.Motor.StopAttackPressure();
+        if (!keepAnimPush)
+            owner.Motor.StopAnimPush();
         foreach (Weapon weapon in weapons)
             weapon.CloseHitWindow();
 
         Array.Fill(hitWindowByWeapon, null);
         checkingWindowIndex = -1;
-        IsSpecialAttack = false;
+        ShowWarning = false;
     }
 
-    /// <summary>
-    /// 공격 취소
-    /// </summary>
+    /// <summary>공격 취소</summary>
     public void CancelAttack()
     {
         CloseAttackHitWindow();
-        owner.Motor.ClearAttackReach();
         ClearHitTargets();
         CurrentAttack = null;
     }
 
     //=================== 방어 등록과 접촉 판정 ========================
 
-    /// <summary>
-    /// 사용할 방어를 세팅
-    /// </summary>
+    /// <summary>사용할 방어를 세팅</summary>
     public void SetDefense(DefenseType defense)
     {
         currentDefense = defense;
         defenseVersion = owner.AttackObserver.CurrentAttackVersion;
     }
 
-    /// <summary>
-    /// 현재 방어 타입 초기화
-    /// </summary>
+    /// <summary>현재 방어 타입 초기화</summary>
     public void ClearDefense()
     {
         currentDefense = DefenseType.None;
     }
 
-    /// <summary>
-    /// 피해를 적용하기 전에 방어 가능한지 확인하는 함수
-    /// </summary>
+    /// <summary>피해를 적용하기 전에 방어 가능한지 확인하는 함수</summary>
     public DefenseType DecideDefense(in DamageRequest request)
     {
         if (!HasPlannedDefense || !owner.AttackObserver.IsObservedPlayer(request.Attacker))
             return DefenseType.None;
 
-        if (!owner.AnimationController.IsEnemyGuardReady(data.guardFrame))
+        if (!IsEnemyGuardReady())
             return DefenseType.None;
 
         return DefenseRules.GetDefenseResult(currentDefense, request, transform.forward, data.guardAngle);
     }
 
-    public bool CanReceiveAttackPressure(Vector3 hitDirection, DefenseType defense)
+    /// <summary>플레이어의 공격이 적에게 닿았을 때, 적이 검을 충분히 올렸거나 이미 방어 자세인지 확인한다.</summary>
+    private bool IsEnemyGuardReady()
     {
-        if (!owner.CanBeAttackMovementTarget)
-            return false;
+        AnimationController animation = owner.AnimationController;
+        if (animation.GetProgress(AnimHash.GuardHold, out _) || animation.IsPlayingDefenseAnim)
+            return true;
 
-        if (defense == DefenseType.None)
-            return owner.StateMachine?.CurrentState is EnemyHitState;
-
-        return owner.StateMachine?.CurrentState is EnemyGuardState
-            && DefenseRules.IsFrontAttack(transform.forward, hitDirection, data.guardAngle);
+        return animation.GetFrame(AnimHash.Guard, out float frame) && frame >= data.guardFrame - 0.0001f;
     }
 }

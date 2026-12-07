@@ -1,8 +1,6 @@
 ﻿using UnityEngine;
 
-/// <summary>
-/// 적의 사망 상태
-/// </summary>
+/// <summary>적의 사망 상태</summary>
 public class EnemyDeadState : EnemyState
 {
     private bool playDeathAnimation = true;
@@ -24,7 +22,6 @@ public class EnemyDeadState : EnemyState
         }
 
         enemy.Motor.DisableAgent();
-        enemy.Combat.CancelAttack();
         enemy.Combat.ClearDefense();
 
     }

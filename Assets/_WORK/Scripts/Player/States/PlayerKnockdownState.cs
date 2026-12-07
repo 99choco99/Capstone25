@@ -7,13 +7,10 @@ public sealed class PlayerKnockdownState : PlayerState
     private bool isRecovering;
     private bool ownsInvincibility;
     // 기존 기상 클립(0.65초, 빠른 복귀는 1.25배)의 행동 대기를 보존합니다.
-    private float RecoveryDuration => CombatSettings.Current.PlayerKnockdownRecoveryDuration;
-    private float EarlyRecoveryDuration => RecoveryDuration / CombatSettings.Current.PlayerKnockdownEarlyRecoveryMultiplier;
     private float recoveryDuration;
 
     public PlayerKnockdownState(Player player, PlayerStateMachine stateMachine) : base(player, stateMachine) { }
 
-    public override bool UseRootMotion => false;
     public override PostureRecoveryMode PostureRecoveryMode => PostureRecoveryMode.HitReaction;
 
     internal void EnterOrRestart()
@@ -43,12 +40,12 @@ public sealed class PlayerKnockdownState : PlayerState
         player.InputBuffer.Clear();
         StopActionMotion(false);
         player.AnimatorController.StopLocomotion();
-        player.AnimatorController.PlayAnimation(AnimHash.Knockdown);
+        player.AnimatorController.PlayActionInSeconds(AnimHash.Knockdown, track: true);
     }
 
     public override void Update()
     {
-        player.Motor.SetMovement(Vector3.zero);
+        player.Motor.SetMoveVelocity(Vector3.zero);
         phaseTimer += Time.deltaTime;
         if (!isRecovering)
         {
@@ -78,12 +75,15 @@ public sealed class PlayerKnockdownState : PlayerState
     {
         isRecovering = true;
         phaseTimer = 0f;
-        recoveryDuration = dodge ? EarlyRecoveryDuration : RecoveryDuration;
+        CombatSettings settings = CombatSettings.Current;
+        recoveryDuration = settings.PlayerKnockdownRecoveryDuration;
+        if (dodge)
+            recoveryDuration /= settings.PlayerKnockdownEarlyRecoveryMultiplier;
         player.Motor.StopKnockback();
         // 그로기 자세를 유지합니다. 누운 자세의 기상 모션은 재생하지 않습니다.
-        if (dodge && CombatSettings.Current.PlayerDodgeInvincibleDuration > 0f)
+        if (dodge && settings.PlayerDodgeInvincibleDuration > 0f)
         {
-            player.SetInvincible(true);
+            player.Stats.IsInvincible = true;
             ownsInvincibility = true;
         }
     }
@@ -92,7 +92,7 @@ public sealed class PlayerKnockdownState : PlayerState
     {
         if (!ownsInvincibility)
             return;
-        player.SetInvincible(false);
+        player.Stats.IsInvincible = false;
         ownsInvincibility = false;
     }
 

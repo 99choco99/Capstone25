@@ -14,15 +14,12 @@ MonoBehaviour:
   m_EditorClassIdentifier:
   damage: 120
   postureDamage: 27
-  GuardPostureDamage: 27
-  ParryPostureDamage: 13.5
-  DeflectedPostureDamage: 30
+  ReflectedPostureDamage: 30
   impactLevel: 2
-  impactProfile: {fileID: 0}
   type: 0
-  deflectResponse: 0
+  parryResponse: 0
   animationClip: {fileID: 7400000, guid: e8a5f8c710de0774a9aecab1058855eb, type: 2}
-  ResponseOpportunityDuration: 0.30000000
+  ReboundHoldTime: 0.30000000
   animationStateName: RushAttack
   animationSpeed: 1
   totalFrames: 74
@@ -96,14 +93,10 @@ MonoBehaviour:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
-  maxDistance: 4.4
+  maxDistance: 5.275
   minStartDistance: 4.25
   attackWeight: 55
-  allowedSituations: 11
+  allowedSituations: 7
   RequireContactForCombo: 0
-  NextAttackIfBlocked: {fileID: 0}
-  NextAttackIfParried: {fileID: 0}
-  preferredStartDistance: 4.325
   startRangeMargin: 0
   patternType: 3
-  maxStartDistance: 4.4

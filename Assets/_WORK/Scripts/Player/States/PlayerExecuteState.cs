@@ -1,8 +1,4 @@
-using UnityEngine;
-
-/// <summary>
-/// 플레이어가 인살 중인 상태
-/// </summary>
+/// <summary>플레이어가 인살 중인 상태</summary>
 public class PlayerExecuteState : PlayerState
 {
     private DeathblowPlan? nextPlan;
@@ -31,7 +27,7 @@ public class PlayerExecuteState : PlayerState
         Enemy lockedTarget = player.TargetingSystem.CurrentTarget;
         lockOnTargetToRestore = lockedTarget != null && lockedTarget == plan.Target ? plan.Target : null;
 
-        player.SetInvincible(true);
+        player.Stats.IsInvincible = true;
         StopActionMotion();
 
         player.Execution.OnExecuteEnd += HandleExecutionEnded;
@@ -54,9 +50,7 @@ public class PlayerExecuteState : PlayerState
         stateMachine.EnterAttack(player.Combat.FirstAttackData);
     }
 
-    /// <summary>
-    /// 인살 끝난 후 복귀
-    /// </summary>
+    /// <summary>인살 끝난 후 복귀</summary>
     private void HandleExecutionEnded()
     {
         if (!player.Execution.isActiveAndEnabled || stateMachine.CurrentState != this)
@@ -70,6 +64,6 @@ public class PlayerExecuteState : PlayerState
     {
         player.Execution.OnExecuteEnd -= HandleExecutionEnded;
         lockOnTargetToRestore = null;
-        player.SetInvincible(false);
+        player.Stats.IsInvincible = false;
     }
 }

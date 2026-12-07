@@ -24,4 +24,18 @@ public sealed class AttackHitWindow
 
     public bool Includes(float frame, WeaponSlot slot) =>
         IsValid && frame >= startFrame && frame < endFrame && UsesWeaponSlot(slot);
+
+    public static bool TryGetSweepRatios(float previousFrame, float currentFrame, float startFrame, float endFrame,
+        out float startRatio, out float endRatio)
+    {
+        if (currentFrame <= previousFrame || previousFrame >= endFrame || currentFrame < startFrame)
+        {
+            startRatio = endRatio = 0f;
+            return false;
+        }
+
+        startRatio = Mathf.InverseLerp(previousFrame, currentFrame, startFrame);
+        endRatio = Mathf.InverseLerp(previousFrame, currentFrame, endFrame);
+        return true;
+    }
 }

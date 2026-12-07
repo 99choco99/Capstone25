@@ -1,8 +1,6 @@
 using UnityEngine;
 
-/// <summary>
-/// Root Motion을 EnemyMotor에 전달
-/// </summary>
+/// <summary>Root Motion을 EnemyMotor에 전달</summary>
 [RequireComponent(typeof(Animator))]
 [DefaultExecutionOrder(-300)]
 public class EnemyAnimationEventHandler : MonoBehaviour
@@ -17,7 +15,7 @@ public class EnemyAnimationEventHandler : MonoBehaviour
         anim = GetComponent<Animator>();
     }
 
-    /// <summary>Root Motion에 대한 이동량을 NavMeshAgent에 반영</summary>
+    /// <summary>Root Motion에 대한 이동</summary>
     public void OnAnimatorMove()
     {
         if (enemy == null)
@@ -27,13 +25,12 @@ public class EnemyAnimationEventHandler : MonoBehaviour
         if (currentState == null || !currentState.UseRootMotion)
             return;
 
-        enemy.Motor.ApplyRootMotion(anim.deltaPosition, anim.deltaRotation);
+        enemy.Motor.HandleRootMotion(anim.deltaPosition, anim.deltaRotation);
         evaluatedAttack = currentState as EnemyAttackState;
     }
 
     private void LateUpdate()
     {
-        // Animator와 손의 ParentConstraint가 이번 자세를 반영한 뒤 타격하고, 그 결과로 다음 동작을 고릅니다.
         EnemyAttackState attack = evaluatedAttack;
         evaluatedAttack = null;
         if (attack != null && enemy.StateMachine.CurrentState == attack)

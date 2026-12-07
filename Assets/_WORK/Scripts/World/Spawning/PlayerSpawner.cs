@@ -43,9 +43,7 @@ public class PlayerSpawner
 
     //============================ 플레이어 스폰 및 제거=======================
 
-    /// <summary>
-    /// 플레이어 생성
-    /// </summary>
+    /// <summary>플레이어 생성</summary>
     public Player SpawnPlayer(PlayerData playerData)
     {
         if (Player.Instance != null)

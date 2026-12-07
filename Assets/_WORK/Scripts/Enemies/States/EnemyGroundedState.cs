@@ -1,8 +1,6 @@
 using UnityEngine;
 
-/// <summary>
-/// EnemyAIController가 무엇을 할지 정하고 여기서 어떻게 실행할지 담당
-/// </summary>
+/// <summary>EnemyAIController가 무엇을 할지 정하고 여기서 어떻게 실행할지 담당</summary>
 public class EnemyGroundedState : EnemyState
 {
     private EnemyIntentType previousIntentType;
@@ -27,8 +25,9 @@ public class EnemyGroundedState : EnemyState
     /// <summary>감지 결과를 AI에 넘기고 선택한 행동을 실행</summary>
     public override void Update()
     {
-        EnemyTargetInfo targetInfo = enemy.Sense.CurrentTargetInfo;
-        EnemyIntent intent = enemy.AIController.SelectIntent(targetInfo, !enemy.AnimationController.IsPlayingCombatAnim);
+        EnemySenseInfo playerInfo = enemy.Sense.PlayerInfo;
+        bool canMove = !enemy.AnimationController.IsPlayingCombatAnim;
+        EnemyIntent intent = enemy.AIController.SelectIntent(playerInfo, canMove);
 
         EnemyIntentType executedIntentType = intent.Type;
         switch (intent.Type)
@@ -37,26 +36,24 @@ public class EnemyGroundedState : EnemyState
                 // 연속 stop 방지
                 if (previousIntentType != EnemyIntentType.HoldPosition)
                     enemy.Motor.Stop();
-                if (!enemy.AnimationController.IsPlayingCombatAnim)
+                if (canMove)
                     ResumeLocomotion();
-                if (targetInfo.HasTarget)
-                    enemy.Motor.RotateToTarget(targetInfo.TargetPosition);
+                if (playerInfo.HasPlayerPosition)
+                    enemy.Motor.RotateToTarget(playerInfo.LastPosition);
                 break;
 
             case EnemyIntentType.Chase:
                 PrepareMovement(intent.Type);
-                if (!enemy.Motor.Chase(intent.TargetPosition, enemy.AIController.StopDistance, enemy.Sense.CanSeeTarget))
+                if (!enemy.Motor.Chase(intent.PlayerPosition, intent.StopDistance, enemy.Sense.CanSeePlayer))
                 {
                     enemy.AIController.FailChase();
-                    enemy.Motor.Stop();
                     executedIntentType = EnemyIntentType.HoldPosition;
                 }
                 break;
 
-            case EnemyIntentType.Space:
             case EnemyIntentType.Strafe:
                 PrepareMovement(intent.Type);
-                enemy.Motor.MoveForSpacing(intent.TargetPosition, enemy.AIController.StrafeDistance, intent.Type == EnemyIntentType.Strafe);
+                enemy.Motor.Strafe(intent.PlayerPosition);
                 break;
 
             case EnemyIntentType.Attack:
@@ -74,8 +71,8 @@ public class EnemyGroundedState : EnemyState
         }
 
         previousIntentType = executedIntentType;
-        Vector2 currentVelocity = enemy.Motor.GetNormalizedVelocity();
-        enemy.AnimationController.UpdateLocomotion(currentVelocity.x, currentVelocity.y);
+        Vector2 locomotionInput = enemy.Motor.GetLocomotionInput();
+        enemy.AnimationController.UpdateLocomotion(locomotionInput.x, locomotionInput.y);
     }
 
     //============ 이동 준비와 종료 ============

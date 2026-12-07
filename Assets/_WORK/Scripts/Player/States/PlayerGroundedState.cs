@@ -51,7 +51,7 @@ public class PlayerGroundedState : PlayerState
         }
         float speed = IsSprinting ? player.Motor.SprintSpeed : player.Motor.MoveSpeed;
 
-        player.Motor.SetMovement(moveDir * speed);
+        player.Motor.SetMoveVelocity(moveDir * speed);
 
         RotateToTargetOrMove(moveDir);
 

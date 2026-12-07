@@ -9,7 +9,6 @@ public class EnemyExecuteState : EnemyState
     public override void Enter()
     {
         StopActionMotion();
-        enemy.Combat.CancelAttack();
         enemy.Combat.ClearDefense();
         enemy.Stats.IsInvincible = true;
     }
@@ -19,9 +18,7 @@ public class EnemyExecuteState : EnemyState
         enemy.Stats.IsInvincible = false;
     }
 
-    /// <summary>
-    /// 인살 종료 시 PlayerExecution이 호출
-    /// </summary>
+    /// <summary>인살 종료 시 PlayerExecution이 호출</summary>
     public void ExecutionFinished(bool completed)
     {
         if (completed && enemy.Stats.LoseLife())

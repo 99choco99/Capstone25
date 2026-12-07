@@ -20,7 +20,7 @@ public class PlayerAnimationEventHandler : MonoBehaviour
     {
         if (player.StateMachine.CurrentState != null && player.StateMachine.CurrentState.UseRootMotion)
         {
-            player.Motor.ApplyRootMotion(Anim.deltaPosition, Anim.deltaRotation);
+            player.Motor.HandleRootMotion(Anim.deltaPosition, Anim.deltaRotation);
 
             evaluatedAttack = player.StateMachine.CurrentState as PlayerAttackState;
         }

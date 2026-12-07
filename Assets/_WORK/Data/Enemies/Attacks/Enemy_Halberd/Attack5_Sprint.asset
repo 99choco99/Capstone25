@@ -14,14 +14,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   damage: 120
   postureDamage: 27
-  GuardPostureDamage: 27
-  ParryPostureDamage: 13.5
-  DeflectedPostureDamage: 30
+  ReflectedPostureDamage: 30
   impactLevel: 2
   type: 0
-  deflectResponse: 1
+  parryResponse: 1
   animationClip: {fileID: 7400000, guid: 5f85727ec473c3d45b68b54ee0f1e9c2, type: 2}
-  ResponseOpportunityDuration: 0.30000000
   animationStateName: ApproachAttack
   animationSpeed: 1
   totalFrames: 64
@@ -95,10 +92,9 @@ MonoBehaviour:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
-  maxDistance: 3.5
-  minStartDistance: 1.7
+  maxDistance: 4.675
+  minStartDistance: 3.75
   attackWeight: 25
-  allowedSituations: 13
-  preferredStartDistance: 3.0
-  startRangeMargin: 0.1
+  allowedSituations: 5
+  startRangeMargin: 0
   patternType: 8

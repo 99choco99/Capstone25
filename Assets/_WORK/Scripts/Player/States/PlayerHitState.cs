@@ -17,13 +17,13 @@ public class PlayerHitState : PlayerState
             stateMachine.TransitionTo(this);
 
         hitTimer = 0f;
-        CombatSettings.Reaction reaction = CombatSettings.Current.GetReaction(result.Request);
+        CombatSettings.ImpactReaction reaction = CombatSettings.Current.GetImpactReaction(result.Request.ImpactLevel);
 
         hitRecoveryDuration = reaction.HitRecoveryDuration;
         guardDelay = Mathf.Clamp(reaction.HitGuardRecoveryDuration, 0f, hitRecoveryDuration);
 
         StopActionMotion(false);
-        player.AnimatorController.PlayAnimation(AnimationController.GetHitAnimation(player.transform.forward, result, true));
+        player.AnimatorController.PlayActionInSeconds(AnimationController.GetHitAnimation(player.transform.forward, result.HitDirection, true), track: true);
     }
 
     public override void Update()

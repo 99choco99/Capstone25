@@ -1,9 +1,7 @@
 using System;
 using UnityEngine;
 
-/// <summary>
-/// 적 전용 기본 스탯과 목숨을 관리
-/// </summary>
+/// <summary>적 전용 기본 스탯과 목숨을 관리</summary>
 public class EnemyStats : LivingEntity
 {
     private Enemy enemy;
@@ -23,7 +21,8 @@ public class EnemyStats : LivingEntity
 
     internal bool IsDeathDelayOver => Time.time >= autoDeathTime;
 
-    protected override IDefenser Defenser => enemy.Combat;
+    protected override IDefender Defender => enemy.Combat;
+
     protected override PostureRecoveryMode CurrentPostureRecoveryMode => enemy.StateMachine?.CurrentState?.PostureRecoveryMode
         ?? PostureRecoveryMode.Disabled;
 
@@ -58,9 +57,7 @@ public class EnemyStats : LivingEntity
             autoDeathTime = Time.time + enemyData.deathblowGraceTime;
     }
 
-    /// <summary>
-    /// 인살 또는 hp0 으로 목숨을 하나 소모
-    /// </summary>
+    /// <summary>인살 또는 hp0 으로 목숨을 하나 소모</summary>
     /// <returns>최종 사망했거나 이미 사망 상태라면 true.</returns>
     public bool LoseLife()
     {
@@ -88,8 +85,6 @@ public class EnemyStats : LivingEntity
         ResetPosture();
     }
 
-    /// <summary>
-    /// 체력 구간별 체간 회복 속도 조절
-    /// </summary>
+    /// <summary>체력 구간별 체간 회복 속도 조절</summary>
     protected override CombatSettings.PostureRecovery PostureRecovery => CombatSettings.Current.EnemyPostureRecovery;
 }

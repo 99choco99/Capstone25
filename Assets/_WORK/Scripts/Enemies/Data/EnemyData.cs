@@ -19,37 +19,24 @@ public class EnemyData : ScriptableObject
     public bool waitForFinalCutInput;
 
     [Header("거리 판단")]
-    [Tooltip("교전 거리")]
+    [Tooltip("시야에서 놓친 플레이어의 마지막 위치와 유지할 거리 (m)")]
     [Min(0.1f)] public float combatRange = 3f;
-    [Tooltip("교전 종료 거리 = 교전 거리 × 이 배율.")]
-    [Min(1f)] public float combatExitRangeMultiplier = 1.2f;
-    [Tooltip("공격 준비 시 접근할 거리의 기준. 타격 범위는 바꾸지 않습니다.")]
-    [InspectorName("최소 접근 거리"), Min(0f)] public float minimumApproachDistance = 1.35f;
-    [InspectorName("거리 조정 정체 제한 시간"), Min(0f)] public float approachRetryDelay = 1.2f;
-    [Tooltip("공격을 고른 뒤 시작하기까지의 제한 시간. 접근 중에도 유지됩니다.")]
-    [InspectorName("공격 준비 전체 제한 시간"), Min(0.1f)] public float Timeout = 2.5f;
+    [Tooltip("예약한 반격을 실행할 수 있는 시간(초)")]
+    [InspectorName("반격 예약 유효 시간"), Min(0.1f)] public float Timeout = 2.5f;
+    [Tooltip("추격 실패 후 다시 시도하기까지 기다리는 시간 (초)")]
     [InspectorName("추격 재시도 대기"), Min(0.1f)] public float chaseRetryDelay = 2f;
 
-    [Tooltip("공격 대기 중 옆걸음 대신 추격을 선택하는 거리입니다.")]
-    [InspectorName("원거리 진입 거리"), Min(0.5f)] public float rangedAttackDistance = 3.6f;
-
-    /// <summary>5m를 기준으로 공방 판단에 쓰는 거리 배율을 계산</summary>
-    public float DistanceScale => Mathf.Max(0.1f, rangedAttackDistance / 5f);
-
-    /// <summary>제자리 근접 공격과 후퇴 중단에 쓰는 거리. 원거리 진입 거리의 60%</summary>
-    public float ClosePressureDistance => DistanceScale * 3f;
+    [Tooltip("옆걸음을 멈추는 거리 (m). 플레이어 첫 평타와 적 단타 중 더 긴 사거리가 기준입니다.")]
+    [InspectorName("근접 압박 거리 (m)"), Min(0.3f)] public float CloseCombatDistance = 2.525f;
 
     [Header("공격 패턴")]
     public List<EnemyAttackData> pattern = new();
-    [InspectorName("후퇴 동작")] public EnemyAttackData retreat;
-    [Tooltip("확보할 수 있는 후퇴 거리가 이 값 이상이면 뒷점프할 수 있습니다.")]
-    [InspectorName("최소 후퇴 도약 거리"), Min(0.1f)] public float minimumRetreatJumpDistance = 1.25f;
 
     [Header("방어")]
     [Tooltip("첫 패링 확률")]
     [Range(0f, 1f)] public float parryChance;
     [Tooltip("일반 가드 확률")]
-    [Range(0f, 1f)] public float normalGuardChance = 1f;
+    [Range(0f, 1f)] public float guardChance = 1f;
     [Tooltip("공격 확정 감지 후 첫 방어까지의 시간. 가드 중에는 적용하지 않습니다.")]
     [InspectorName("첫 방어 반응 시간"), Min(0f)] public float defenseReactionTime = 0.14f;
     [InspectorName("가드 시작 모션의 방어 가능 프레임"), Min(0)] public int guardFrame = 4;
@@ -62,52 +49,56 @@ public class EnemyData : ScriptableObject
 
     [Header("피격 복귀")]
     [Tooltip("피격 복귀 중 체간 회복과 가드 상태 이탈을 보류하는 시간. 방어 판정은 가드 모션을 따릅니다.")]
-    [InspectorName("피격 후 복귀 유지 (초)"), Min(0f)] public float hitGuardRecoveryDuration = 0.12f;
+    [InspectorName("가드 상태 유지 시간 (초)"), Min(0f)] public float guardHoldDuration = 0.12f;
 
     [Header("위협 판정")]
-    [Min(0.1f)] public float reactionRange = 2.5f;
     [Range(0f, 180f)] public float threatAngle = 180f;
 
     [Header("회전")]
+    [Tooltip("값이 클수록 전투 중 플레이어 쪽으로 빠르게 돌아섭니다.")]
     [Min(0f)] public float combatRotationSpeed = 15f;
+    [Tooltip("추격 중 NavMeshAgent가 경로를 따라 도는 최대 속도 (도/초)")]
     [Min(0f)] public float chaseAngularSpeed = 400f;
 
     [Header("이동 속도")]
+    [Tooltip("추격할 때의 이동 속도 (m/s)")]
     [Min(0f)] public float chaseSpeed = 3f;
+    [Tooltip("플레이어를 바라보며 옆으로 걷는 속도 (m/s)")]
     [Min(0f)] public float strafeSpeed = 0.5f;
-    [Tooltip("상대를 보며 물러나는 속도.")]
-    [InspectorName("간격 확보 속도"), Min(0f)] public float spacingSpeed = 2.5f;
-    [Tooltip("돌진·접근 패턴을 예약하고 사거리를 좁힐 때 씁니다. 0이면 일반 추격 속도를 사용합니다.")]
-    [InspectorName("돌진·접근 패턴 추격 속도"), Min(0f)] public float burstApproachSpeed;
-    [InspectorName("돌진·접근 패턴 추격 가속도"), Min(0f)] public float burstApproachAcceleration = 24f;
-
     [Header("이동 애니메이션 기준 속도")]
-    [Tooltip("걷기 모션의 기준 속도. 실제 이동 속도로 걷기와 달리기를 섞습니다.")]
+    [Tooltip("걷기 모션만 재생하는 기준 속도 (m/s)")]
     [Min(0.01f)] public float locomotionWalkSpeed = 2.54f;
+    [Tooltip("달리기 모션만 재생하는 기준 속도 (m/s)")]
     [Min(0.02f)] public float locomotionRunSpeed = 3.75f;
 
 
     [Header("교전 위치 보정")]
-    [Tooltip("상대와 대치할 때 유지하려는 거리.")]
-    [InspectorName("관찰 거리"), Min(0.1f)] public float observationDistance = 4.4f;
-    [Tooltip("옆걸음 한 번의 목표 거리. 몸통 폭과 이동 공간에 따라 달라집니다.")]
-    [InspectorName("횡이동 한 번 거리"), Min(0.1f)] public float strafeStepDistance = 1.2f;
-    [Tooltip("한 번의 짧은 옆걸음에서 허용할 최대 각도")]
-    [Range(5f, 60f)] public float strafeArcAngle = 24f;
-    [Tooltip("간격 조절의 기본 제한 시간. 이동 거리에 따라 늘어날 수 있습니다.")]
-    [Range(0f, 10f)] public float maxStrafeTime = 3.5f;
-    [Tooltip("옆걸음 사이에 쉬는 시간.")]
-    [InspectorName("횡이동 사이 정지 시간"), Min(0f)] public float strafePauseTime = 0.25f;
-    [Tooltip("옆걸음 목적지를 다시 잡기까지의 최소 시간.")]
-    [Min(0.05f)] public float strafeRefreshTime = 0.25f;
+    [Tooltip("관찰 거리 밖에서도 옆걸음을 유지하는 추가 거리 (m)")]
+    [InspectorName("옆걸음 중 추격 전환 여유 (m)"), Min(0.1f)] public float strafeChaseMargin = 1.2f;
+    [Tooltip("옆걸음 목적지 주변에서 NavMesh를 찾는 반경 (m)")]
     [Min(0f)] public float strafeSampleDistance = 1.5f;
-    [Min(0f)] public float strafeRetryTime = 0.5f;
+
+    /// <summary>일반 교전의 첫 공격 중 가장 긴 시작 거리를 1m 단위로 올립니다. 대치는 근접 압박 범위 밖에서 시작합니다.</summary>
+    public float GetObservationGap()
+    {
+        float longestStartDistance = 0f;
+        foreach (EnemyAttackData attack in pattern)
+        {
+            if (attack == null || !attack.CanStartPattern(EnemyAttackSituation.Normal)
+                || !attack.HasHitWindow || attack.IsRetreat)
+                continue;
+
+            longestStartDistance = Mathf.Max(longestStartDistance, attack.StartMaxDistance);
+        }
+
+        return Mathf.Max(Mathf.Ceil(longestStartDistance), Mathf.Floor(CloseCombatDistance) + 1f);
+    }
 
     private void OnValidate()
     {
-        if (parryChance + normalGuardChance >= 1f)
+        if (parryChance + guardChance >= 1f)
         {
-            normalGuardChance = 1f - parryChance;
+            guardChance = 1f - parryChance;
         }
     }
 }

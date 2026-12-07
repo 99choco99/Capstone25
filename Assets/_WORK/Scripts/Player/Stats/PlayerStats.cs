@@ -16,9 +16,10 @@ public class PlayerStats : LivingEntity
     public event Action<int, int> OnExpChanged;
     public event Action<PlayerStats> OnStatsChanged;
 
-    protected override IDefenser Defenser => player.Combat;
-    public float DamageScale => PlayerGrowthSettings.Current.GetDamageScale(AttackPower);
-    protected override float DeflectPostureMultiplier => DamageScale;
+    protected override IDefender Defender => player.Combat;
+
+    public float DamageRatio => PlayerGrowthSettings.Current.GetDamageRatio(AttackPower);
+    protected override float ReflectedPostureMultiplier => DamageRatio;
     protected override CombatSettings.PostureRecovery PostureRecovery => CombatSettings.Current.PlayerPostureRecovery;
     protected override PostureRecoveryMode CurrentPostureRecoveryMode => player.StateMachine?.CurrentState?.PostureRecoveryMode ?? PostureRecoveryMode.Disabled;
 

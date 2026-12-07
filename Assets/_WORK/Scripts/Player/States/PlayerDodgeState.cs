@@ -8,8 +8,6 @@ public class PlayerDodgeState : PlayerState
 
     public override bool UseRootMotion => true;
 
-    private float iframeDuration => CombatSettings.Current.PlayerDodgeInvincibleDuration;
-    private float dodgeDuration => CombatSettings.Current.PlayerDodgeDuration;
     private float stateTimer;
 
     public override void Enter()
@@ -17,23 +15,24 @@ public class PlayerDodgeState : PlayerState
         // 입력 방향과 무관하게 현재 바라보는 방향을 유지한 채 뒤로 빠집니다.
         // 이 값을 0으로 고정해야 예전에 사용하던 방향 Dodge Blend Tree의 흔적도 남지 않습니다.
         player.AnimatorController.StopLocomotion();
-        player.Motor.SetMovement(Vector3.zero);
+        player.Motor.SetMoveVelocity(Vector3.zero);
         player.Motor.StopKnockback();
 
         stateTimer = 0f;
         player.AnimatorController.PlayAction(AnimHash.Dodge, 0.08f);
-        player.SetInvincible(true);
+        player.Stats.IsInvincible = true;
     }
 
     public override void Update()
     {
         stateTimer += Time.deltaTime;
-        if (stateTimer >= iframeDuration && player.Stats.IsInvincible)
+        CombatSettings settings = CombatSettings.Current;
+        if (stateTimer >= settings.PlayerDodgeInvincibleDuration && player.Stats.IsInvincible)
         {
-            player.SetInvincible(false);
+            player.Stats.IsInvincible = false;
         }
 
-        if (stateTimer >= dodgeDuration)
+        if (stateTimer >= settings.PlayerDodgeDuration)
         {
             stateMachine.TransitionTo(stateMachine.PlayerGroundedState);
         }
@@ -41,7 +40,7 @@ public class PlayerDodgeState : PlayerState
 
     public override void Exit()
     {
-        player.SetInvincible(false);
-        player.Motor.SetMovement(Vector3.zero);
+        player.Stats.IsInvincible = false;
+        player.Motor.SetMoveVelocity(Vector3.zero);
     }
 }

@@ -1,8 +1,6 @@
 using UnityEngine;
 
-/// <summary>
-/// 피격시 연출과 경직 담당.
-/// </summary>
+/// <summary>피격시 연출과 경직 담당.</summary>
 public class EnemyHitState : EnemyState
 {
     private float hitRecoveryDuration;
@@ -14,14 +12,12 @@ public class EnemyHitState : EnemyState
     public void EnterOrRestart(in DamageResult result)
     {
         enemy.AIController.Defense.FinishDecision();
-        if (stateMachine.CurrentState != this)
-            stateMachine.TransitionTo(this);
+        stateMachine.TransitionTo(this);
 
         stateTimer = 0f;
-        hitRecoveryDuration = CombatSettings.Current.GetReaction(result.Request).HitRecoveryDuration;
+        hitRecoveryDuration = CombatSettings.Current.GetImpactReaction(result.Request.ImpactLevel).HitRecoveryDuration;
         enemy.Motor.Stop();
-        enemy.Combat.CancelAttack();
-        enemy.AnimationController.PlayAnimation(AnimationController.GetHitAnimation(enemy.transform.forward, result));
+        enemy.AnimationController.PlayActionInSeconds(AnimationController.GetHitAnimation(enemy.transform.forward, result.HitDirection), track: true);
     }
 
     public override void Update()
@@ -30,11 +26,11 @@ public class EnemyHitState : EnemyState
         if (stateTimer < hitRecoveryDuration)
             return;
 
-        bool shouldRaiseGuard = enemy.Sense.IsAlerted && enemy.Sense.CanSeeTarget;
-        enemy.AIController.FinishHit();
+        bool shouldRaiseGuard = enemy.Sense.IsAlerted && enemy.Sense.CanSeePlayer;
+        enemy.AIController.ResetCombat();
         if (shouldRaiseGuard)
         {
-            stateMachine.EnemyGuardState.PrepareGuardAfterHit();
+            stateMachine.EnemyGuardState.BeginGuardHoldAfterHit();
             stateMachine.TransitionTo(stateMachine.EnemyGuardState);
         }
         else

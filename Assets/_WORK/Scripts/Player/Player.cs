@@ -12,25 +12,25 @@ public class Player : MonoBehaviour
     public static Player Instance { get; private set; }
     public static event Action<Player> OnPlayerSpawned;
 
-    [field: Header("Core Systems")]
-    [field: SerializeField] public PlayerInputHandler InputHandler { get; private set; }
+    public PlayerInputHandler InputHandler { get; private set; }
     public PlayerInputBuffer InputBuffer => InputHandler.Buffer;
-    [field: SerializeField] public PlayerMotor Motor { get; private set; }
-    [field: SerializeField] public PlayerStats Stats { get; private set; }
+    public PlayerMotor Motor { get; private set; }
+    public PlayerStats Stats { get; private set; }
 
-    [field: Header("Combat")]
-    [field: SerializeField] public PlayerCombat Combat { get; private set; }
-    [field: SerializeField] public PlayerExecution Execution { get; private set; }
-    [field: SerializeField] public TargetingSystem TargetingSystem { get; private set; }
+    public PlayerCombat Combat { get; private set; }
+    public PlayerExecution Execution { get; private set; }
+    public TargetingSystem TargetingSystem { get; private set; }
 
     [field: Header("Animation")]
     [field: SerializeField] public AnimationController AnimatorController { get; private set; }
 
-    [field: Header("Interaction")]
-    [field: SerializeField] public PlayerInteraction Interaction { get; private set; }
+    public PlayerInteraction Interaction { get; private set; }
 
     public PlayerStateMachine StateMachine { get; private set; }
-    public bool IsLockOn => TargetingSystem.HasTarget;
+    public bool IsLockOn => TargetingSystem.CurrentTarget != null;
+
+    /// <summary>적의 전진 보정과 접촉 후 밀림에서 플레이어를 대상으로 삼을 수 있는 상태.</summary>
+    internal bool CanAct => isActiveAndEnabled && Motor.Controller.enabled && Stats.CanAct && !Stats.IsInvincible && !Execution.IsExecuting;
 
     private Camera mainCamera;
 
@@ -87,8 +87,6 @@ public class Player : MonoBehaviour
         Motor.ApplyMovement();
     }
 
-    public void SetInvincible(bool isInvincible) => Stats.IsInvincible = isInvincible;
-
     public Vector3 GetDesiredMoveDirection()
     {
         if (mainCamera == null)
@@ -98,20 +96,29 @@ public class Player : MonoBehaviour
                 return Vector3.zero;
         }
 
+        Vector3 moveInput = InputHandler.MoveInput;
+        if (moveInput.x == 0f && moveInput.z == 0f)
+            return Vector3.zero;
+
         Transform camTransform = mainCamera.transform;
         Vector3 camForward = camTransform.forward;
         camForward.y = 0f;
         Vector3 camRight = camTransform.right;
         camRight.y = 0f;
-        return (camForward.normalized * InputHandler.MoveInput.z + camRight.normalized * InputHandler.MoveInput.x).normalized;
+        return (camForward.normalized * moveInput.z + camRight.normalized * moveInput.x).normalized;
     }
 
     private void HandleDamageReceived(DamageResult result)
     {
-        if (Stats.IsDead || Stats.IsInvincible || Stats.IsHealthDepleted)
+        if (!Stats.CanReceiveDamage())
             return;
         if (Stats.IsPostureBroken && (!result.WasPostureBroken || result.DefenseType != DefenseType.None))
+        {
+            // 강공격을 막다가 체간이 붕괴하면 붕괴 모션을 유지한 채 가드 거리만큼 밀린다.
+            if (result.DefenseType == DefenseType.Guard && result.Request.IsHeavyAttack)
+                StateMachine.PlayerStunState.ApplyGuardKnockback(result);
             return;
+        }
 
         StateMachine.CurrentState.ReactToDamage(result);
         Motor.StartKnockback(result);

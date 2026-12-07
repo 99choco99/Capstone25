@@ -30,7 +30,6 @@ public class TargetingSystem : MonoBehaviour
     private Enemy currentTarget;
 
     public Enemy CurrentTarget => currentTarget == null ? null : currentTarget;
-    public bool HasTarget => CurrentTarget != null;
 
     private readonly Collider[] overlapBuffer = new Collider[20];
     private readonly HashSet<Enemy> checkedDeathblowTargets = new();
@@ -61,9 +60,7 @@ public class TargetingSystem : MonoBehaviour
             ValidateCurrentTarget();
     }
 
-    /// <summary>
-    /// 현재 타켓이 유효한지 장애물 및 거리 검사. 
-    /// </summary>
+    /// <summary>현재 타켓이 유효한지 장애물 및 거리 검사. </summary>
     private void ValidateCurrentTarget()
     {
         Enemy target = CurrentTarget;
@@ -97,9 +94,7 @@ public class TargetingSystem : MonoBehaviour
             DeselectTarget();
     }
 
-    /// <summary>
-    /// 락온 on/off 함수
-    /// </summary>
+    /// <summary>락온 on/off 함수</summary>
     public void ToggleTarget()
     {
         if (CurrentTarget != null)
@@ -148,9 +143,7 @@ public class TargetingSystem : MonoBehaviour
             SelectTarget(nextTarget);
     }
 
-    /// <summary>
-    /// 락온 후보를 검사하면서 가장 적합한 타겟 선정
-    /// </summary>
+    /// <summary>락온 후보를 검사하면서 가장 적합한 타겟 선정</summary>
     private Enemy FindBestTarget(float changeDirection)
     {
         if (!ConnectCamera())
@@ -212,9 +205,7 @@ public class TargetingSystem : MonoBehaviour
         return bestTarget;
     }
 
-    /// <summary>
-    /// 락온 타겟으로 선택
-    /// </summary>
+    /// <summary>락온 타겟으로 선택</summary>
     public void SelectTarget(Enemy target)
     {
         if (target == null || target.IsDead || CurrentTarget == target)
@@ -227,9 +218,7 @@ public class TargetingSystem : MonoBehaviour
         lastDeathblowUiCheckTime = float.NegativeInfinity;
     }
 
-    /// <summary>
-    /// 락온 지정 해제
-    /// </summary>
+    /// <summary>락온 지정 해제</summary>
     public void DeselectTarget()
     {
         if (ReferenceEquals(currentTarget, null))
@@ -248,7 +237,7 @@ public class TargetingSystem : MonoBehaviour
     /// 인살 계획 반환
     /// 화면 안의 현재 락온 대상 우선, 아니면 인살 가능한 적 중 락온 우선순위로 선택
     /// </summary>
-    public bool GetDeathblowPlan(out DeathblowPlan plan)
+    public bool TryFindDeathblowPlan(out DeathblowPlan plan)
     {
         plan = default;
         if (playerExecution.IsExecuting || !ConnectCamera())
@@ -256,7 +245,7 @@ public class TargetingSystem : MonoBehaviour
 
         //락온 적이 있으면 바로 반환
         Enemy lockedEnemy = CurrentTarget;
-        if (lockedEnemy != null && IsOnScreen(lockedEnemy) && playerExecution.CanDeathblowPlan(lockedEnemy, out plan))
+        if (lockedEnemy != null && IsOnScreen(lockedEnemy) && playerExecution.TryBuildDeathblowPlan(lockedEnemy, out plan))
             return true;
 
         float searchRange = Mathf.Min(lockOnRange, playerExecution.MaxExecutionDistance);
@@ -282,7 +271,7 @@ public class TargetingSystem : MonoBehaviour
             if (distance >= nearestDistance)
                 continue;
 
-            if (!playerExecution.CanDeathblowPlan(target, out DeathblowPlan candidate))
+            if (!playerExecution.TryBuildDeathblowPlan(target, out DeathblowPlan candidate))
                 continue;
 
             nearestDistance = distance;
@@ -292,14 +281,12 @@ public class TargetingSystem : MonoBehaviour
         return plan.IsValid;
     }
 
-    /// <summary>
-    /// UI에 표시할 인살 대상 반환
-    /// </summary>
+    /// <summary>UI에 표시할 인살 대상 반환</summary>
     public Enemy GetDeathblowTargetForUI()
     {
         if (Time.time - lastDeathblowUiCheckTime >= deathblowUiRefreshInterval)
         {
-            GetDeathblowPlan(out cachedUiPlan);
+            TryFindDeathblowPlan(out cachedUiPlan);
             lastDeathblowUiCheckTime = Time.time;
         }
         return cachedUiPlan.IsValid ? cachedUiPlan.Target : null;
@@ -307,9 +294,7 @@ public class TargetingSystem : MonoBehaviour
 
     //================유틸리티=======================
 
-    /// <summary>
-    /// 카메라 연결
-    /// </summary>
+    /// <summary>카메라 연결</summary>
     private bool ConnectCamera()
     {
         if (mainCamera != null)
@@ -323,9 +308,7 @@ public class TargetingSystem : MonoBehaviour
         return true;
     }
 
-    /// <summary>
-    /// 화면안에 있는지
-    /// </summary>
+    /// <summary>화면안에 있는지</summary>
     private bool IsOnScreen(Enemy target)
     {
         Transform point = target.LockOnPoint != null ? target.LockOnPoint : target.transform;
@@ -334,9 +317,7 @@ public class TargetingSystem : MonoBehaviour
             && viewport.x >= 0f && viewport.x <= 1f && viewport.y >= 0f && viewport.y <= 1f;
     }
 
-    /// <summary>
-    /// 적 방향 반환
-    /// </summary>
+    /// <summary>적 방향 반환</summary>
     private bool GetDirection(Enemy target, float minimumViewDot, out Vector3 direction)
     {
         //시야 범위 외 제외

@@ -1,7 +1,7 @@
 using UnityEngine;
 
 /// <summary>플레이어의 공격에 반응할 방어를 선택하는 클래스</summary>
-internal sealed class EnemyDefenseDecision
+sealed class EnemyDefenseDecision
 {
     internal readonly struct PlannedDefense
     {
@@ -25,7 +25,7 @@ internal sealed class EnemyDefenseDecision
     private float lastDecisionTime = float.NegativeInfinity;
     private int guardCount;
     private float lastGuardTime;
-    private bool IsExpired => Time.time >= lastGuardTime + CombatSettings.Current.EnemyGuardPressureMemoryDuration;
+    private bool IsExpired => Time.time >= lastGuardTime + CombatSettings.Current.EnemyGuardChainMemoryDuration;
 
     public EnemyDefenseDecision(EnemyAttackObserver observer, EnemyData data)
     {
@@ -71,12 +71,12 @@ internal sealed class EnemyDefenseDecision
             ClearGuardCount();
 
         int roll = UnityEngine.Random.Range(1, 101);
-        float defenseChance = data.parryChance + data.normalGuardChance;
+        float defenseChance = data.parryChance + data.guardChance;
         if (roll > defenseChance * 100f)
             return DefenseType.None;
 
         float parryChance = Mathf.Min(MaxParryChance, data.parryChance + guardCount * data.ParryIncrement);
-        return roll <= parryChance * 100f ? DefenseType.Parry : DefenseType.NormalGuard;
+        return roll <= parryChance * 100f ? DefenseType.Parry : DefenseType.Guard;
     }
 
     //============ 방어 결과와 초기화 ============
@@ -91,7 +91,7 @@ internal sealed class EnemyDefenseDecision
     /// <summary>일반 가드가 이어지면 횟수를 쌓고 다른 결과면 초기화</summary>
     public void RecordDefenseResult(DefenseType defense)
     {
-        if (defense != DefenseType.NormalGuard)
+        if (defense != DefenseType.Guard)
         {
             ClearGuardCount();
             return;

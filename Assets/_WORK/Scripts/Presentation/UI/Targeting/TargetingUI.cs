@@ -61,9 +61,7 @@ public class TargetingUI : MonoBehaviour
         RefreshMarker(deathblowMarker, deathblowTarget);
     }
 
-    /// <summary>
-    /// 공통 표시 여부 위치 갱신
-    /// </summary>
+    /// <summary>공통 표시 여부 위치 갱신</summary>
     private void RefreshMarker(Image marker, Enemy target)
     {
         if (target == null)
@@ -81,18 +79,14 @@ public class TargetingUI : MonoBehaviour
             marker.rectTransform.position = screenPosition;
     }
 
-    /// <summary>
-    /// 마크 숨기기
-    /// </summary>
+    /// <summary>마크 숨기기</summary>
     private void HideMarkers()
     {
         SetMarkerVisible(lockOnMarker, false);
         SetMarkerVisible(deathblowMarker, false);
     }
 
-    /// <summary>
-    /// 마크 보이게하기
-    /// </summary>
+    /// <summary>마크 보이게하기</summary>
     private static void SetMarkerVisible(Graphic marker, bool visible)
     {
         marker.gameObject.SetActive(visible);

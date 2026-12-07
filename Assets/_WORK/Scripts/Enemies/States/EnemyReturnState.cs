@@ -11,9 +11,7 @@ public class EnemyReturnState : EnemyState
     {
         enemy.AIController.ResetCombat();
         enemy.Combat.ClearDefense();
-        enemy.Motor.StopKnockback();
-        enemy.Motor.ClearAttackReach();
-        enemy.Motor.StopAttackPressure();
+        enemy.Motor.StopCombatMotion();
         enemy.AnimationController.PlayAction(AnimHash.Locomotion);
     }
 
@@ -28,19 +26,19 @@ public class EnemyReturnState : EnemyState
         bool arrived = (enemy.transform.position - enemy.SpawnPosition).sqrMagnitude
             <= ArrivalDistance * ArrivalDistance;
 
-        if (!arrived && enemy.Motor.Chase(enemy.SpawnPosition, ArrivalDistance * 0.5f, false, 3f))
+        if (!arrived && enemy.Motor.Chase(enemy.SpawnPosition, ArrivalDistance * 0.5f))
         {
-            Vector2 velocity = enemy.Motor.GetNormalizedVelocity();
-            enemy.AnimationController.UpdateLocomotion(velocity.x, velocity.y);
+            Vector2 locomotionInput = enemy.Motor.GetLocomotionInput();
+            enemy.AnimationController.UpdateLocomotion(locomotionInput.x, locomotionInput.y);
             return;
         }
 
         if (!arrived)
-            enemy.Motor.ResetPosition(enemy.SpawnPosition, enemy.SpawnRotation);
+            enemy.Motor.ResetToSpawn();
         else
             enemy.transform.rotation = enemy.SpawnRotation;
         enemy.Stats.RestoreHealthAndPosture();
-        enemy.Sense.ForgetTarget();
+        enemy.Sense.ForgetPlayer();
         stateMachine.TransitionTo(stateMachine.EnemyGroundedState);
     }
 

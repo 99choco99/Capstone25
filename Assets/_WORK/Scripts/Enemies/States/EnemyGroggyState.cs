@@ -1,8 +1,6 @@
 using UnityEngine;
 
-/// <summary>
-/// 체력 소진, 체간 붕괴로 인살이 가능한 상태
-/// </summary>
+/// <summary>체력 소진, 체간 붕괴로 인살이 가능한 상태</summary>
 public class EnemyGroggyState : EnemyState
 {
     private bool isHoldingGroggyPose;
@@ -22,7 +20,7 @@ public class EnemyGroggyState : EnemyState
         isRecovering = false;
 
         StopActionMotion();
-        enemy.AnimationController.PlayAnimation(AnimHash.GroggyEnter);
+        enemy.AnimationController.PlayActionInSeconds(AnimHash.GroggyEnter, track: true);
     }
 
     public override void Update()

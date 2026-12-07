@@ -5,7 +5,8 @@
     public const string CuttingFlesh = "Cutting flesh";
     public const string Parry = "Parry";
     public const string GuardHit = "GuardHit";
-    public const string SpecialAttackWarning = "HeavyAttack";
+    public const string HeavyGuardHit = "HeavyGuardHit";
+    public const string SpecialAttackWarning = "SpecialAttackWarning";
     public const string Execute = "ExecuteBGM";
 }
 
@@ -23,6 +24,4 @@ public static class VfxKeys
     public const string PostureBreak = "PostureBreak";
     public const string Parry = "Parry";
     public const string GuardHit = "GuardHit";
-    public const string FinisherParry = "FinisherParry";
-    public const string FinisherGuardHit = "FinisherGuardHit";
 }

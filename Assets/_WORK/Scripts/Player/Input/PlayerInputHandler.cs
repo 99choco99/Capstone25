@@ -75,15 +75,11 @@ public class PlayerInputHandler : MonoBehaviour
 
     //============ 가드 입력 소비 헬퍼 ============
 
-    /// <summary>
-    /// 예약된 가드 버림
-    /// </summary>
+    /// <summary>예약된 가드 버림</summary>
     public void EraseGuardPress() => pendingGuard = null;
 
 
-    /// <summary>
-    /// 예약된 가드 유효기간 확인
-    /// </summary>
+    /// <summary>예약된 가드 유효기간 확인</summary>
     public bool CheckPendingGuardTime(float maxAge, out float elapsedTime)
     {
         elapsedTime = float.PositiveInfinity;

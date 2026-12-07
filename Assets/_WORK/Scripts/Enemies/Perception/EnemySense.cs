@@ -1,21 +1,19 @@
 using UnityEngine;
 
-/// <summary>
-/// 현재 전투 대상의 상태를 전달하는 구조체
-/// </summary>
-public readonly struct EnemyTargetInfo
+/// <summary>현재 전투 대상의 상태를 전달하는 구조체</summary>
+public readonly struct EnemySenseInfo
 {
-    public bool HasTarget { get; }
-    public Vector3 TargetPosition { get; }
-    public float Distance { get; }
-    public bool CanSeeTarget { get; }
+    public bool HasPlayerPosition { get; }
+    public Vector3 LastPosition { get; }
+    public float Gap { get; }
+    public bool CanSeePlayer { get; }
 
-    public EnemyTargetInfo(bool hasTarget, Vector3 targetPosition, float distance, bool canSeeTarget)
+    public EnemySenseInfo(bool hasPlayerPosition, Vector3 lastPosition, float gap, bool canSeePlayer)
     {
-        HasTarget = hasTarget;
-        TargetPosition = targetPosition;
-        Distance = distance;
-        CanSeeTarget = canSeeTarget;
+        HasPlayerPosition = hasPlayerPosition;
+        LastPosition = lastPosition;
+        Gap = gap;
+        CanSeePlayer = canSeePlayer;
     }
 }
 
@@ -48,33 +46,35 @@ public class EnemySense : MonoBehaviour
 
     [Header("대상 기억")]
     [Tooltip("마지막 목격 위치를 기억하는 시간")]
-    [SerializeField, Min(0f)] private float loseTargetTime = 3f;
+    [SerializeField, Min(0f)] private float playerMemoryDuration = 3f;
 
     /// <summary>현재 플레이어가 보이는지</summary>
-    public bool CanSeeTarget { get; private set; }
+    public bool CanSeePlayer { get; private set; }
 
     /// <summary>적이 플레이어를 인지하고 있는지</summary>
-    public bool IsAlerted => targetMemoryTimeLeft.HasValue;
+    public bool IsAlerted => playerMemoryTimeLeft.HasValue;
 
     /// <summary>플레이어의 마지막 위치</summary>
-    public Vector3 LastTargetPosition { get; private set; }
+    public Vector3 LastPlayerPosition { get; private set; }
 
     /// <summary>AI와 State가 이번 프레임에 사용할 감지 결과</summary>
-    public EnemyTargetInfo CurrentTargetInfo
+    public EnemySenseInfo PlayerInfo
     {
         get
         {
-            Vector3 direction = LastTargetPosition - transform.position;
+            if (!IsAlerted)
+                return new EnemySenseInfo(false, LastPlayerPosition, float.PositiveInfinity, CanSeePlayer);
+
+            Vector3 direction = LastPlayerPosition - transform.position;
             direction.y = 0f;
-            float distance = IsAlerted ? direction.magnitude : float.PositiveInfinity;
-            return new EnemyTargetInfo(IsAlerted, LastTargetPosition, distance, CanSeeTarget);
+            return new EnemySenseInfo(true, LastPlayerPosition, direction.magnitude, CanSeePlayer);
         }
     }
 
-    private Player combatTarget;
-    private float? targetMemoryTimeLeft;
+    private Player player;
+    private float? playerMemoryTimeLeft;
     private float nextSenseTime;
-    private bool canNoticeNearbyTarget;
+    private bool canNoticeNearbyPlayer;
     private float nearbyTime;
     private float visibleTime;
 
@@ -85,25 +85,25 @@ public class EnemySense : MonoBehaviour
 
     private void OnEnable()
     {
-        Player.OnPlayerSpawned += BindCombatTarget;
+        Player.OnPlayerSpawned += BindPlayer;
         if (Player.Instance != null)
-            BindCombatTarget(Player.Instance);
+            BindPlayer(Player.Instance);
     }
 
     private void OnDisable()
     {
-        Player.OnPlayerSpawned -= BindCombatTarget;
-        combatTarget = null;
+        Player.OnPlayerSpawned -= BindPlayer;
+        player = null;
         ClearAlert();
     }
 
     /// <summary>플레이어를 전투 대상으로 연결</summary>
-    private void BindCombatTarget(Player player)
+    private void BindPlayer(Player spawnedPlayer)
     {
-        if (player == null || !player.IsInitialized || combatTarget == player)
+        if (spawnedPlayer == null || !spawnedPlayer.IsInitialized || player == spawnedPlayer)
             return;
 
-        combatTarget = player;
+        player = spawnedPlayer;
         ClearAlert();
         nextSenseTime = Time.time + senseInterval;
     }
@@ -113,7 +113,7 @@ public class EnemySense : MonoBehaviour
     /// <summary>시야와 기척으로 플레이어를 인지하고 놓친 대상의 기억 시간을 갱신</summary>
     private void Update()
     {
-        if (combatTarget == null || combatTarget.Stats == null || combatTarget.Stats.IsDead)
+        if (player == null || player.Stats == null || player.Stats.IsDead)
         {
             ClearAlert();
             return;
@@ -121,29 +121,29 @@ public class EnemySense : MonoBehaviour
 
         if (senseInterval <= 0f || Time.time >= nextSenseTime)
         {
-            SampleCombatTarget();
+            SensePlayer();
             nextSenseTime = Time.time + senseInterval;
         }
 
-        if (CanSeeTarget)
+        if (CanSeePlayer)
         {
             nearbyTime = 0f;
             visibleTime += Time.deltaTime;
             if (IsAlerted || visibleTime >= visualNoticeDelay)
-                Alert(combatTarget.transform.position);
+                Alert(player.transform.position);
             return;
         }
 
         visibleTime = 0f;
         if (IsAlerted)
         {
-            targetMemoryTimeLeft -= Time.deltaTime;
-            if (targetMemoryTimeLeft <= 0f)
+            playerMemoryTimeLeft -= Time.deltaTime;
+            if (playerMemoryTimeLeft <= 0f)
                 ClearAlert();
             return;
         }
 
-        if (!canNoticeNearbyTarget || !IsWithinNearbyRange())
+        if (!canNoticeNearbyPlayer || !IsWithinNearbyRange())
         {
             nearbyTime = 0f;
             return;
@@ -151,27 +151,27 @@ public class EnemySense : MonoBehaviour
 
         nearbyTime += Time.deltaTime;
         if (nearbyTime >= nearbyNoticeDelay)
-            Alert(combatTarget.transform.position);
+            Alert(player.transform.position);
     }
 
     /// <summary>공격자를 인지하고 위치와 기억 시간을 갱신</summary>
-    public void Alert(Vector3 targetPosition)
+    public void Alert(Vector3 position)
     {
-        LastTargetPosition = targetPosition;
-        targetMemoryTimeLeft = loseTargetTime;
-        canNoticeNearbyTarget = false;
+        LastPlayerPosition = position;
+        playerMemoryTimeLeft = playerMemoryDuration;
+        canNoticeNearbyPlayer = false;
         nearbyTime = 0f;
         visibleTime = 0f;
     }
 
     /// <summary>시야·장애물·근접 기척 가능 여부를 함께 갱신</summary>
-    private void SampleCombatTarget()
+    private void SensePlayer()
     {
-        CanSeeTarget = false;
-        canNoticeNearbyTarget = false;
+        CanSeePlayer = false;
+        canNoticeNearbyPlayer = false;
 
-        Vector3 targetPosition = combatTarget.cameraRoot != null ? combatTarget.cameraRoot.position : combatTarget.transform.position + Vector3.up;
-        Vector3 direction = targetPosition - EyePosition;
+        Vector3 playerSightPoint = player.cameraRoot != null ? player.cameraRoot.position : player.transform.position + Vector3.up;
+        Vector3 direction = playerSightPoint - EyePosition;
         float sqrDistance = direction.sqrMagnitude;
         float radius = CurrentDetectionRadius;
         bool withinView = sqrDistance >= 0.0001f && sqrDistance <= radius * radius;
@@ -182,25 +182,25 @@ public class EnemySense : MonoBehaviour
         }
 
         bool canNoticeNearby = !withinView && !IsAlerted && IsWithinNearbyRange();
-        if ((!withinView && !canNoticeNearby) || !HasClearPathTo(targetPosition))
+        if ((!withinView && !canNoticeNearby) || !HasClearPathTo(playerSightPoint))
             return;
 
-        CanSeeTarget = withinView;
-        canNoticeNearbyTarget = canNoticeNearby;
+        CanSeePlayer = withinView;
+        canNoticeNearbyPlayer = canNoticeNearby;
     }
 
     /// <summary>플레이어가 기척을 감지할 거리 안에 있는지 확인</summary>
     private bool IsWithinNearbyRange() =>
-        nearbyDetectionRadius > 0f && (combatTarget.transform.position - transform.position).sqrMagnitude <= nearbyDetectionRadius * nearbyDetectionRadius;
+        nearbyDetectionRadius > 0f && (player.transform.position - transform.position).sqrMagnitude <= nearbyDetectionRadius * nearbyDetectionRadius;
 
     /// <summary>두 지점 사이에 장애물이 있는지 검사</summary>
-    public bool HasClearPathTo(Vector3 targetPosition) =>
-        !Physics.Linecast(EyePosition, targetPosition, obstacleLayer, QueryTriggerInteraction.Ignore);
+    public bool HasClearPathTo(Vector3 position) =>
+        !Physics.Linecast(EyePosition, position, obstacleLayer, QueryTriggerInteraction.Ignore);
 
     //============ 대상 기억 초기화 ============
 
     /// <summary>대상 기억을 지우고 다음 감지를 바로 허용</summary>
-    internal void ForgetTarget()
+    internal void ForgetPlayer()
     {
         ClearAlert();
         nextSenseTime = Time.time;
@@ -209,9 +209,9 @@ public class EnemySense : MonoBehaviour
     /// <summary>인지상태 초기화</summary>
     private void ClearAlert()
     {
-        CanSeeTarget = false;
-        targetMemoryTimeLeft = null;
-        canNoticeNearbyTarget = false;
+        CanSeePlayer = false;
+        playerMemoryTimeLeft = null;
+        canNoticeNearbyPlayer = false;
         nearbyTime = 0f;
         visibleTime = 0f;
     }

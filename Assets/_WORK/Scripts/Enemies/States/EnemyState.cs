@@ -9,14 +9,10 @@ public abstract class EnemyState : State
         this.stateMachine = stateMachine;
     }
 
-    /// <summary>
-    /// Hit 으로 끊길 수 있는 상태인가
-    /// </summary>
+    /// <summary>Hit 으로 끊길 수 있는 상태인가</summary>
     public virtual bool CanEnterHitState => true;
 
-    /// <summary>
-    /// 피격시 상태 처리
-    /// </summary>
+    /// <summary>피격시 상태 처리</summary>
     public virtual void OnHit(in DamageResult result)
     {
         if (!CanEnterHitState)

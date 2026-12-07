@@ -14,15 +14,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   damage: 192
   postureDamage: 54
-  GuardPostureDamage: 54
-  ParryPostureDamage: 27
-  DeflectedPostureDamage: 30
+  ReflectedPostureDamage: 30
   impactLevel: 2
-  impactProfile: {fileID: 0}
   type: 0
-  deflectResponse: 0
+  parryResponse: 0
   animationClip: {fileID: 7400000, guid: 83e0c130158d12549a0e57653143c012, type: 2}
-  ResponseOpportunityDuration: 1.16666667
+  ReboundHoldTime: 1.16666667
   animationStateName: FlurryFinish
   animationSpeed: 0.9025
   totalFrames: 61
@@ -105,8 +102,8 @@ MonoBehaviour:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
-  maxDistance: 2.4
+  maxDistance: 3.7
+  minStartDistance: 2.6
   attackWeight: 0
   allowedSituations: 3
-  preferredStartDistance: 1.2
-  startRangeMargin: 0.12
+  startRangeMargin: 0

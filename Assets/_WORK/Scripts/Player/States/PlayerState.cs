@@ -14,7 +14,7 @@ public abstract class PlayerState : State
     /// <summary>Heavy의 직접 피격은 다운, 나머지는 일반 피격으로 처리합니다.</summary>
     public virtual void ReactToDamage(DamageResult result)
     {
-        if (result.DefenseType == DefenseType.None && result.Request.KnockBackLevel == KnockBackLevel.Heavy)
+        if (result.DefenseType == DefenseType.None && result.Request.IsHeavyAttack)
         {
             stateMachine.PlayerKnockdownState.EnterOrRestart();
             return;
@@ -53,15 +53,13 @@ public abstract class PlayerState : State
 
     protected void StopActionMotion(bool stopKnockback = true)
     {
-        player.Motor.SetMovement(Vector3.zero);
+        player.Motor.SetMoveVelocity(Vector3.zero);
         if (stopKnockback)
             player.Motor.StopKnockback();
         player.Combat.EndAttack();
     }
 
-    /// <summary>
-    /// 특정 state에서 움직임을 구현해야할 때 사용할 함수, 애니메이션도 같이 됨.
-    /// </summary>
+    /// <summary>특정 state에서 움직임을 구현해야할 때 사용할 함수, 애니메이션도 같이 됨.</summary>
     protected void UpdateLocomotionAnimation(Vector3 moveDir, bool isSprinting = false)
     {
         if (moveDir.sqrMagnitude < 0.0001f)
@@ -91,9 +89,7 @@ public abstract class PlayerState : State
         return new Vector2(0f, player.InputHandler.MoveAmount);
     }
 
-    /// <summary>
-    /// 특정 state에서 회전을 구현해야 할 때 사용할 함수
-    /// </summary>
+    /// <summary>특정 state에서 회전을 구현해야 할 때 사용할 함수</summary>
     protected void RotateToTargetOrMove(Vector3 moveDir)
     {
         Vector3 direction = player.IsLockOn
@@ -102,12 +98,10 @@ public abstract class PlayerState : State
         player.Motor.RotateToDirection(direction);
     }
 
-    /// <summary>
-    /// 인살이 가능한 상태일 때 인살로 전환할 수 있도록
-    /// </summary>
+    /// <summary>인살이 가능한 상태일 때 인살로 전환할 수 있도록</summary>
     protected bool RequestDeathblow()
     {
-        if (player.TargetingSystem == null || !player.TargetingSystem.GetDeathblowPlan(out DeathblowPlan plan))
+        if (player.TargetingSystem == null || !player.TargetingSystem.TryFindDeathblowPlan(out DeathblowPlan plan))
             return false;
 
         player.InputBuffer.Clear();

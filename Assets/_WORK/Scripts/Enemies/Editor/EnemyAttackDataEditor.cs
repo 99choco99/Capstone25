@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
@@ -13,11 +14,24 @@ public class EnemyAttackDataEditor : Editor
     {
         serializedObject.Update();
         SerializedProperty property = serializedObject.GetIterator();
-        bool hasHitWindows = AnyTargetHasHitWindows();
+        IEnumerable<EnemyAttackData> attacks = targets.Cast<EnemyAttackData>();
+        bool hasHitWindows = attacks.Any(attack => attack.HasHitWindow);
+        // 여러 공격을 함께 편집할 때도 선택한 공격 모두에 적용되는 설정만 보여준다.
+        bool canParry = attacks.All(attack => attack.HasHitWindow && attack.CanGuard);
+        bool canSetParryResponse = canParry && attacks.All(attack => attack.ImpactLevel != ImpactLevel.Heavy);
+        bool canRebound = canSetParryResponse && attacks.All(attack => attack.CanRebound);
+        bool canSetGuardDistance = canParry && attacks.All(attack => attack.ImpactLevel == ImpactLevel.Heavy);
         bool enterChildren = true;
         while (property.NextVisible(enterChildren))
         {
             enterChildren = false;
+            if (property.name == nameof(AttackData.ReflectedPostureDamage) && !canParry
+                || property.name == "parryResponse" && !canSetParryResponse
+                || property.name == nameof(EnemyAttackData.ReboundHoldTime) && !canRebound
+                || property.name == "heavyGuardKnockbackDistance" && !canSetGuardDistance
+                || hasHitWindows && property.name is ("preferredStartDistance" or "startRangeMargin"))
+                continue;
+
             if (hasHitWindows && property.name is "activeStartFrame" or "recoveryStartFrame")
             {
                 DrawAutomaticFrame(property.name == "activeStartFrame");
@@ -28,23 +42,10 @@ public class EnemyAttackDataEditor : Editor
                 DrawAttackSlot(property);
                 continue;
             }
-            if (property.name == "impactProfile")
-            {
-                EditorGUILayout.PropertyField(property, new GUIContent("반응 프리셋 (선택)", "특수한 밀림·연출 수치가 필요할 때 기존 공유 프리셋을 지정합니다."));
-                continue;
-            }
             using (new EditorGUI.DisabledScope(property.name == "m_Script"))
                 EditorGUILayout.PropertyField(property, true);
         }
         serializedObject.ApplyModifiedProperties();
-    }
-
-    private bool AnyTargetHasHitWindows()
-    {
-        foreach (Object item in targets)
-            if (item is EnemyAttackData attack && attack.HasHitWindow)
-                return true;
-        return false;
     }
 
     private void DrawAutomaticFrame(bool start)

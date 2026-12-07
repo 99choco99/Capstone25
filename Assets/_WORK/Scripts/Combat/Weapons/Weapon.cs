@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.Serialization;
 
 [DefaultExecutionOrder(-300)]
 public class Weapon : MonoBehaviour
@@ -8,7 +7,6 @@ public class Weapon : MonoBehaviour
     [SerializeField] private LayerMask targetLayerMask;
     [SerializeField] private float hitCheckRadius = 0.15f;  // 검사할 반경
     [SerializeField] private Transform[] hitPoints;         // 검사 중심점
-    [FormerlySerializedAs("hitGroup")]
     [SerializeField, Min(0)] private int weaponGroup;
     [SerializeField] private TrailRenderer attackTrailPrefab;
 
@@ -19,6 +17,10 @@ public class Weapon : MonoBehaviour
     public float HitCheckRadius => hitCheckRadius;
     public IReadOnlyList<Transform> HitPoints => hitPoints;
     public GameObject OwnerObject => ownerTransform.gameObject;
+#if UNITY_EDITOR
+    // Baker는 실제 타격창으로 잘린 선분만 읽는다. 플레이어 빌드에는 이 관측 지점이 없다.
+    public static event System.Action<Weapon, Transform, Vector3, Vector3> EditorHitSweep;
+#endif
 
     private IWeaponOwner owner;
     private Transform ownerTransform;
@@ -81,9 +83,7 @@ public class Weapon : MonoBehaviour
 
     //================================== 공격 판정 시작과 종료 =====================================
 
-    /// <summary>
-    /// 공격 판정 시작
-    /// </summary>
+    /// <summary>공격 판정 시작</summary>
     public void OpenHitWindow()
     {
         if (previousHitPoints == null)
@@ -99,9 +99,7 @@ public class Weapon : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 판정점 닫기
-    /// </summary>
+    /// <summary>판정점 닫기</summary>
     public void CloseHitWindow()
     {
         isHitWindowOpen = false;
@@ -116,9 +114,7 @@ public class Weapon : MonoBehaviour
             RememberHitPoints();
     }
 
-    /// <summary>
-    /// 현재 판정 포인트를 저장. 기존 값만 복사. Vector로 하면 참조로 됨.
-    /// </summary>
+    /// <summary>현재 판정 포인트를 저장. 기존 값만 복사. Vector로 하면 참조로 됨.</summary>
     internal void RememberHitPoints()
     {
         currentHitPoints.CopyTo(previousHitPoints, 0);
@@ -126,16 +122,11 @@ public class Weapon : MonoBehaviour
 
     //============ 공격 판정 실행 ============
 
-    /// <summary>
-    /// 타격인지 확인
-    /// </summary>
+    /// <summary>타격인지 확인. 공격판정 첫번째 지점</summary>
     internal void CheckHitWindow(float previousFrame, float currentFrame, float startFrame, float endFrame)
     {
-        if (currentFrame <= previousFrame || previousFrame >= endFrame || currentFrame < startFrame)
+        if (!AttackHitWindow.TryGetSweepRatios(previousFrame, currentFrame, startFrame, endFrame, out float startRatio, out float endRatio))
             return;
-
-        float startRatio = Mathf.InverseLerp(previousFrame, currentFrame, startFrame);
-        float endRatio = Mathf.InverseLerp(previousFrame, currentFrame, endFrame);
 
         isCheckingHits = true;
         for (int i = 0; i < hitPoints.Length && isCheckingHits; i++)
@@ -144,15 +135,16 @@ public class Weapon : MonoBehaviour
             Vector3 current = currentHitPoints[i];
             Vector3 start = startRatio > 0f ? Vector3.Lerp(previous, current, startRatio) : previous;
             Vector3 end = endRatio < 1f ? Vector3.Lerp(previous, current, endRatio) : current;
+#if UNITY_EDITOR
+            EditorHitSweep?.Invoke(this, hitPoints[i], start, end);
+#endif
             CheckBodyContacts(start, end);
         }
         isCheckingHits = false;
     }
 
 
-    /// <summary>
-    /// 몸에 닿은 판정들 체크
-    /// </summary>
+    /// <summary>몸에 닿은 판정들 체크</summary>
     private void CheckBodyContacts(Vector3 startPoint, Vector3 endPoint)
     {
         Vector3 bladetrack = endPoint - startPoint;
@@ -180,9 +172,7 @@ public class Weapon : MonoBehaviour
             CheckOverlap(endPoint);
     }
 
-    /// <summary>
-    /// OverlapSphere 로 검사. 시작점과 끝점을 검사함
-    /// </summary>
+    /// <summary>OverlapSphere 로 검사. 시작점과 끝점을 검사함</summary>
     private void CheckOverlap(Vector3 point)
     {
         int hitCount = Physics.OverlapSphereNonAlloc(point, hitCheckRadius, overlapColliders, targetLayerMask);
@@ -195,9 +185,7 @@ public class Weapon : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 검사된 hitCollider를 통해 target 정보 가져오기
-    /// </summary>
+    /// <summary>검사된 hitCollider를 통해 target 정보 가져오기</summary>
     private bool GetHitTarget(Collider hitCollider, out IDamageable target)
     {
         target = null;
@@ -207,9 +195,7 @@ public class Weapon : MonoBehaviour
             && !owner.HasProcessedTarget(target);
     }
 
-    /// <summary>
-    /// 피해 처리
-    /// </summary>
+    /// <summary>피해 처리</summary>
     private void ProcessHit(IDamageable target, Collider hitCollider, Vector3 hitPoint)
     {
         if (hitPoint == Vector3.zero)
@@ -223,9 +209,7 @@ public class Weapon : MonoBehaviour
         owner.OnWeaponHit(target, hitCollider, this, hitPoint);
     }
 
-    /// <summary>
-    /// 현재 판정점 위치 읽기
-    /// </summary>
+    /// <summary>현재 판정점 위치 읽기</summary>
     internal bool ReadCurrentHitPoints()
     {
         if (currentHitPoints == null || !isActiveAndEnabled)
@@ -236,62 +220,6 @@ public class Weapon : MonoBehaviour
         return true;
     }
 
-
-    //============ 칼날 위치와 사거리 ============
-
-    /// <summary>가장 가까운 판정점, 또는 판정점 사이의 칼날까지 포함해 가장 가까운 위치를 찾는다.</summary>
-    public Vector3 GetClosestBladePoint(Vector3 point, bool includeSegments = false)
-    {
-        Vector3 closestPoint = previousHitPoints == null ? transform.position : hitPoints[0].position;
-        float closestDistanceSquared = (point - closestPoint).sqrMagnitude;
-
-        // 거리가 같으면 기존처럼 먼저 찾은 판정점에 불꽃을 둔다.
-        if (previousHitPoints != null)
-            for (int i = 1; i < hitPoints.Length; i++)
-                CheckPoint(hitPoints[i].position);
-
-        if (!includeSegments || hitPoints == null)
-            return closestPoint;
-
-        for (int i = 1; i < hitPoints.Length; i++)
-        {
-            if (hitPoints[i - 1] == null || hitPoints[i] == null)
-                continue;
-
-            Vector3 start = hitPoints[i - 1].position;
-            Vector3 segment = hitPoints[i].position - start;
-            float lengthSquared = segment.sqrMagnitude;
-            if (lengthSquared <= 0.000001f)
-                continue;
-
-            float t = Mathf.Clamp01(Vector3.Dot(point - start, segment) / lengthSquared);
-            CheckPoint(start + segment * t);
-        }
-
-        return closestPoint;
-
-        void CheckPoint(Vector3 candidate)
-        {
-            float distanceSquared = (point - candidate).sqrMagnitude;
-            if (distanceSquared >= closestDistanceSquared)
-                return;
-
-            closestPoint = candidate;
-            closestDistanceSquared = distanceSquared;
-        }
-    }
-
-    public float GetForwardReach(Vector3 direction)
-    {
-        if (previousHitPoints == null)
-            return 0f;
-
-        Vector3 ownerPosition = ownerTransform.position;
-        float reach = 0f;
-        for (int i = 0; i < hitPoints.Length; i++)
-            reach = Mathf.Max(reach, Vector3.Dot(hitPoints[i].position - ownerPosition, direction));
-        return reach + hitCheckRadius;
-    }
 
     //============ 판정 시각화 ============
 
