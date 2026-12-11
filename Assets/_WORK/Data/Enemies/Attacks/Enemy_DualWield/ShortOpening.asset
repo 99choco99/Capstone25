@@ -20,7 +20,6 @@ MonoBehaviour:
   parryResponse: 0
   maxDistance: 2.3
   animationClip: {fileID: 7400000, guid: b6b65ae779071b84dbb11aa7e76d9abd, type: 2}
-  ReboundHoldTime: 1.26666667
   animationStateName: ShortComboOpening
   animationSpeed: 1
   totalFrames: 44
@@ -30,7 +29,7 @@ MonoBehaviour:
   NextComboStartFrame: 28
   RequireContactForCombo: 1
   weaponGroup: 0
-  WindUpResistanceStartFrame: 4
+  ResistWindUpHit: 1
   playSpeed:
     serializedVersion: 2
     m_Curve:

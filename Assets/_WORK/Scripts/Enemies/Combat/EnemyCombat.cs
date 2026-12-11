@@ -112,7 +112,9 @@ public class EnemyCombat : MonoBehaviour, IWeaponOwner, IDefender
         for (int index = 0; index < attack.hitWindows.Length; index++)
         {
             AttackHitWindow window = attack.hitWindows[index];
-            if (window == null || !window.IsValid || !window.UsesWeaponSlot(weapon.Slot))
+            if (window == null || !window.IsValid)
+                continue;
+            if (window.weapon != WeaponSlot.Any && window.weapon != weapon.Slot)
                 continue;
 
             checkingWindowIndex = index;

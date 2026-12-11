@@ -25,43 +25,41 @@ public enum EnemyAttackPatternType
 [CreateAssetMenu(fileName = "EnemyAttackData", menuName = "Scriptable Objects/EnemyAttackData")]
 public class EnemyAttackData : AttackData
 {
-    [Header("다음 공격 데이터")]
+    [Header("AI 패턴 선택")]
+    [InspectorName("패턴 타입"), SerializeField] private EnemyAttackPatternType patternType;
+    [Tooltip("이 공격을 선택할 수 있는 상황")]
+    [SerializeField] private EnemyAttackSituation allowedSituations = EnemyAttackSituation.Normal | EnemyAttackSituation.AfterGuard | EnemyAttackSituation.Counter;
+    [Tooltip("선택 가중치")]
+    [SerializeField, Range(0f, 100f)] private float attackWeight = 50f;
+
+    [Header("AI 공격 시작 거리 (m)")]
+    [InspectorName("공격 시작 최소 거리"), SerializeField, Min(0f)] private float minStartDistance;
+    private float preferredStartDistance;
+    [InspectorName("공격 시작 거리 여유"), SerializeField, Min(0f)] private float startRangeMargin;
+
+    [Header("공격 준비 중 경직 저항")]
+    public bool ResistWindUpHit;
+
+    [Header("재생 속도 곡선")]
+    public AnimationCurve playSpeed = AnimationCurve.Linear(0f, 1f, 1f, 1f);
+
+    [Header("무기 선택과 타격 구간")]
+    [InspectorName("사용할 무기 그룹"), SerializeField, Min(0)] private int weaponGroup;
+    public AttackHitWindow[] hitWindows = Array.Empty<AttackHitWindow>();
+
+    [Header("콤보 연결")]
     public EnemyAttackData NextComboAttack;
     [InspectorName("다음 공격 연결 프레임 (0 = 회수 시작)"), Min(0f)]
     public float NextComboStartFrame;
     public float ComboLinkFrame => Mathf.Max(RecoveryStartFrame, NextComboStartFrame);
     [InspectorName("빗나가면 연격 종료")] public bool RequireContactForCombo;
 
-    [Tooltip("이 공격이 패링으로 튕겼을 때 반동 상태를 유지하는 최소 시간입니다.")]
-    [InspectorName("패링 반동 유지 시간 (초)"), Min(0f)] public float ReboundHoldTime = 0.7f;
-
-    [SerializeField, Min(0)] private int weaponGroup;
-
-    [Tooltip("-1은 저항 없음, 0은 준비 동작 시작부터, 양수는 지정한 프레임부터 피격 경직에 저항합니다. 피해와 체간 피해, 패링 반동, 마지막 회수의 빈틈은 유지합니다.")]
-    [InspectorName("준비 경직 저항 시작 프레임"), Min(-1f)] public float WindUpResistanceStartFrame = -1f;
-
-    [Header("재생 속도 곡선")]
-    [Tooltip("X: 공격 진행도 0~1, Y: 기본 재생 속도에 곱할 값. 판정도 같은 속도로 진행합니다.")]
-    public AnimationCurve playSpeed = AnimationCurve.Linear(0f, 1f, 1f, 1f);
-
-    [Header("AI 선택 조건")]
-    [Tooltip("패턴 진입에 지정하는 특징. 연계의 두 번째 이후 동작은 미지정으로 두어 한 패턴을 중복 집계하지 않습니다.")]
-    [InspectorName("패턴 특징"), SerializeField] private EnemyAttackPatternType patternType;
-    [Tooltip("타격 공격은 이 거리와 최대 사거리의 중간값에서 시작하는 것을 선호합니다 (m).")]
-    [InspectorName("공격 시작 최소 거리"), SerializeField, Min(0f)] private float minStartDistance;
-    private float preferredStartDistance;
-    [InspectorName("공격 시작 거리 여유"), SerializeField, Min(0f)] private float startRangeMargin;
-    [Tooltip("선택 가중치")]
-    [SerializeField, Range(0f, 100f)] private float attackWeight = 50f;
-
-    [Tooltip("이 공격을 선택할 수 있는 상황")]
-    [SerializeField] private EnemyAttackSituation allowedSituations = EnemyAttackSituation.Normal | EnemyAttackSituation.AfterGuard | EnemyAttackSituation.Counter;
-
     [Header("후퇴 루트모션")]
     [InspectorName("후퇴 모션 기준 이동량"), SerializeField, Min(0f)] private float retreatMotionDistance;
 
-    [Header("타격 구간")]
-    public AttackHitWindow[] hitWindows = Array.Empty<AttackHitWindow>();
+    [Header("점프 공격 카메라")]
+    public bool TrackAnimatedBody;
+
     internal int HitWindowCount => hitWindows?.Length ?? 0;
     public override bool HasHitWindow => HitWindowCount > 0;
 
@@ -86,11 +84,6 @@ public class EnemyAttackData : AttackData
         return start < end;
     }
 
-    [Header("점프 공격 카메라")]
-    [Tooltip("락온 중 실제 몸의 상승 높이를 따라갑니다. 카메라 반경·수평 축·FOV는 바꾸지 않습니다.")]
-    public bool TrackAnimatedBody;
-
-
     /// <summary>판정구간 가져오기</summary>
     internal AttackHitWindow GetHitWindow(float frame, WeaponSlot slot)
     {
@@ -104,7 +97,7 @@ public class EnemyAttackData : AttackData
 
     public float SelectionWeight => attackWeight;
     public EnemyAttackPatternType PatternType => patternType;
-    public float StartMinDistance => HasHitWindow ? minStartDistance : Mathf.Max(0f, minStartDistance - startRangeMargin);
+    public float MinDistance => HasHitWindow ? minStartDistance : Mathf.Max(0f, minStartDistance - startRangeMargin);
     public float StartMaxDistance => HasHitWindow ? defaultStartDistance : MaxDistance + startRangeMargin;
     public float defaultStartDistance => !HasHitWindow && preferredStartDistance > 0f
         ? Mathf.Clamp(preferredStartDistance, minStartDistance, MaxDistance)
@@ -131,5 +124,5 @@ public class EnemyAttackData : AttackData
         return firstHitFrame / (FrameRate * slowestSpeed);
     }
 
-    public bool IsInStartRange(float gap) => gap >= StartMinDistance && gap <= StartMaxDistance;
+    public bool IsInStartRange(float gap) => gap >= MinDistance && gap <= StartMaxDistance;
 }
