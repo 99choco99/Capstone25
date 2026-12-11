@@ -197,6 +197,7 @@ public class PlayerGuardState : PlayerState
     private void GuardHit(in DamageResult result)
     {
         parriedEnemy = result.IsParryRebound ? result.Request.Attacker.GetComponent<Enemy>() : null;
+
         bool isParry = result.DefenseType == DefenseType.Parry;
         int animationHash;
         if (isParry)

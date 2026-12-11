@@ -19,7 +19,6 @@ MonoBehaviour:
   type: 0
   parryResponse: 0
   animationClip: {fileID: 7400000, guid: e8a5f8c710de0774a9aecab1058855eb, type: 2}
-  ReboundHoldTime: 0.30000000
   animationStateName: RushAttack
   animationSpeed: 1
   totalFrames: 74
@@ -32,7 +31,7 @@ MonoBehaviour:
     damageMultiplier: 1
   NextComboAttack: {fileID: 0}
   NextComboStartFrame: 0
-  WindUpResistanceStartFrame: 8
+  ResistWindUpHit: 1
   playSpeed:
     serializedVersion: 2
     m_Curve:
@@ -93,8 +92,8 @@ MonoBehaviour:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
-  maxDistance: 5.275
-  minStartDistance: 4.25
+  maxDistance: 5.025
+  minStartDistance: 3
   attackWeight: 55
   allowedSituations: 7
   RequireContactForCombo: 0

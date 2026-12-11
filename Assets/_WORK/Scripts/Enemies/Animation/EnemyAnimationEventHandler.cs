@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 
 /// <summary>Root Motion을 EnemyMotor에 전달</summary>
@@ -15,6 +16,18 @@ public class EnemyAnimationEventHandler : MonoBehaviour
         anim = GetComponent<Animator>();
     }
 
+    private void OnEnable()
+    {
+        if (anim.updateMode == AnimatorUpdateMode.Fixed)
+            StartCoroutine(CheckAfterFixedAnimation());
+    }
+
+    private void OnDisable()
+    {
+        StopAllCoroutines();
+        evaluatedAttack = null;
+    }
+
     /// <summary>Root Motion에 대한 이동</summary>
     public void OnAnimatorMove()
     {
@@ -30,6 +43,22 @@ public class EnemyAnimationEventHandler : MonoBehaviour
     }
 
     private void LateUpdate()
+    {
+        if (anim.updateMode != AnimatorUpdateMode.Fixed)
+            CheckEvaluatedAttack();
+    }
+
+    private IEnumerator CheckAfterFixedAnimation()
+    {
+        WaitForFixedUpdate endOfTick = new WaitForFixedUpdate();
+        while (true)
+        {
+            yield return endOfTick;
+            CheckEvaluatedAttack();
+        }
+    }
+
+    private void CheckEvaluatedAttack()
     {
         EnemyAttackState attack = evaluatedAttack;
         evaluatedAttack = null;

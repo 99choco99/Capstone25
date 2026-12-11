@@ -19,7 +19,6 @@ MonoBehaviour:
   type: 0
   parryResponse: 0
   animationClip: {fileID: 7400000, guid: acd688bdb960b284abd34b0dfe9e790c, type: 2}
-  ReboundHoldTime: 1.26666667
   animationStateName: FlurryFinish
   animationSpeed: 1
   totalFrames: 60
@@ -32,7 +31,7 @@ MonoBehaviour:
     damageMultiplier: 1
   NextComboAttack: {fileID: 0}
   NextComboStartFrame: 0
-  WindUpResistanceStartFrame: -1
+  ResistWindUpHit: 0
   playSpeed:
     serializedVersion: 2
     m_Curve:
@@ -93,8 +92,8 @@ MonoBehaviour:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
-  maxDistance: 3.775
+  maxDistance: 3.4
   attackWeight: 0
   allowedSituations: 3
   startRangeMargin: 0
-  minStartDistance: 2.9
+  minStartDistance: 1.625

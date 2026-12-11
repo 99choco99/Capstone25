@@ -35,7 +35,6 @@ public sealed class PlayerGuardTiming
     /// <summary>GuardHit 판정 이후 타이머들 처리하는 함수</summary>
     public void AfterGuardHit(float time, in DamageResult result, CombatSettings settings)
     {
-        // 한 번 눌러 막거나 패링에 성공하면 다음 타는 정상 패링 창을 준다. 연타 끝의 일반 가드는 기록을 유지한다.
         if (result.DefenseType == DefenseType.Parry || pressCount <= 1)
         {
             pressCount = 0;

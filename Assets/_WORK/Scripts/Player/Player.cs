@@ -108,6 +108,9 @@ public class Player : MonoBehaviour
         return (camForward.normalized * moveInput.z + camRight.normalized * moveInput.x).normalized;
     }
 
+    /// <summary>
+    /// 데미지를 받았을 때 OnDamage를 구독하는 함수, 기본넉백의 시작점
+    /// </summary>
     private void HandleDamageReceived(DamageResult result)
     {
         if (!Stats.CanReceiveDamage())

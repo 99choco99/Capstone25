@@ -68,7 +68,7 @@ public class EnemyGuardState : EnemyState
         if (playerInfo.HasPlayerPosition)
             enemy.Motor.RotateToTarget(playerInfo.LastPosition);
 
-        bool keepGuardForAttack = attackInRange || (canCheckDefense && watchForNextAttack && observer.HasContinuingAttackThreat());
+        bool keepGuardForAttack = attackInRange || (canCheckDefense && watchForNextAttack && observer.HasComboAttackThreat());
         UpdateGuardPose(prepareGuard);
 
         if (!guardHoldEndsAt.HasValue && !keepGuardForAttack)

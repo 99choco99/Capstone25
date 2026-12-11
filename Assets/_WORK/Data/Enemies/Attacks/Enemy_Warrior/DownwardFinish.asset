@@ -19,7 +19,6 @@ MonoBehaviour:
   type: 0
   parryResponse: 0
   animationClip: {fileID: 1041423489802838319, guid: 5efd7ec586df4a988146fcefbea7fba3, type: 3}
-  ReboundHoldTime: 1.26666667
   animationStateName: ForwardComboFinish
   animationSpeed: 1
   totalFrames: 80
@@ -34,7 +33,7 @@ MonoBehaviour:
   NextComboStartFrame: 0
   RequireContactForCombo: 0
   weaponGroup: 0
-  WindUpResistanceStartFrame: 0
+  ResistWindUpHit: 1
   playSpeed:
     serializedVersion: 2
     m_Curve:

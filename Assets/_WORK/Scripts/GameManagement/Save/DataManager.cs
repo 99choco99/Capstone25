@@ -40,16 +40,7 @@ public class DataManager
     /// <summary>새 게임의 진행 기록만 초기화. 음량과 감도 설정은 유지</summary>
     public void ResetLocalData()
     {
-        PlayerGrowthSettings settings = PlayerGrowthSettings.Current;
-
-        PlayerData initialData = new()
-        {
-            level = settings.InitialLevel,
-            maxHp = settings.InitialHealth,
-            currentHp = settings.InitialHealth,
-            maxPosture = settings.InitialPosture,
-            attackPower = settings.InitialAttackPower
-        };
+        PlayerData initialData = PlayerGrowthSettings.Current.CreateInitialPlayerData();
 
         if (!IsValidPlayerData(initialData))
             throw new InvalidOperationException("초기 플레이어 설정이 올바르지 않습니다. 기존 저장 기록은 유지합니다.");

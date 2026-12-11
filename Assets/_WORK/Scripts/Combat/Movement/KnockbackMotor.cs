@@ -12,7 +12,7 @@ public abstract class KnockbackMotor : MonoBehaviour
     public void StartKnockback(in DamageResult result) => knockbackCalculator.Begin(result.HitDirection, result.DefenderKnockback, TrackedAnimationHash);
 
     /// <summary>반동으로 인한 넉백 시작</summary>
-    public void StartRebound(in DamageResult result) => knockbackCalculator.Begin(-result.HitDirection, result.AttackerKnockback, TrackedAnimationHash);
+    public void ReboundKnockBack(in DamageResult result) => knockbackCalculator.Begin(-result.HitDirection, result.AttackerKnockback, TrackedAnimationHash);
 
     /// <summary>현재 넉백 애니메이션 확인</summary>
     protected void CheckKnockbackAnimation() => knockbackCalculator.UpdateAnimationTracking(TrackedAnimationHash);
