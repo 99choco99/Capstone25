@@ -92,7 +92,7 @@ public class EnemyAttackObserver : MonoBehaviour
     public bool IsAttackInRange() => IsPlayerAttacking && player != null && IsInReactionRange(player.Combat.CurrentAttack);
 
     /// <summary>가드를 유지할 상황인지 확인</summary>
-    public bool HasContinuingAttackThreat()
+    public bool HasComboAttackThreat()
     {
         if (player == null || player.StateMachine?.CurrentState is not PlayerAttackState attackState)
             return false;
@@ -103,13 +103,13 @@ public class EnemyAttackObserver : MonoBehaviour
     /// <summary>공격에 반응할 수 있는 거리인지 및 서로 마주보고 있는지 체크</summary>
     private bool IsInReactionRange(PlayerAttackData attack)
     {
-        if (attack == null || attack.enemyReactionRange <= 0f || !sense.CanSeePlayer)
+        if (attack == null || attack.MaxDistance <= 0f || !sense.CanSeePlayer)
             return false;
 
         Vector3 playerToEnemy = transform.position - player.transform.position;
         playerToEnemy.y = 0f;
 
-        float reactionRange = attack.enemyReactionRange;
+        float reactionRange = attack.MaxDistance;
         if (playerToEnemy.sqrMagnitude > reactionRange * reactionRange)
             return false;
 

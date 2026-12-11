@@ -36,7 +36,7 @@ public class AttackData : ScriptableObject
     public const float FrameRate = 60f;
     private const float MinAnimationSpeed = 0.01f;
 
-    [Header("타격 정보")]
+    [Header("체력 피해와 체간 피해")]
     [Tooltip("피해량. 플레이어 공격은 공격력 1 기준이며, 공격력 배율을 적용합니다.")]
     [Min(0f)]
     public float damage;
@@ -44,11 +44,7 @@ public class AttackData : ScriptableObject
     [Min(0f)]
     public float postureDamage;
 
-    [Header("패링당한 공격자의 체간 피해")]
-    [Tooltip("패링당한 공격자에게 쌓이는 기본 체간 피해입니다. 공격자의 레벨 보정 대신 패링한 플레이어의 공격력 배율을 적용합니다.")]
-    [Min(0f)] public float ReflectedPostureDamage;
-
-    [Header("피격 반응")]
+    [Header("피격 강도와 넉백")]
     [Tooltip("밀림·경직·방어 반동의 기본 등급입니다. Heavy는 준비 동작이 분명한 묵직한 공격에 지정하며, 플레이어가 직접 맞으면 다운됩니다. None은 밀림 없이 Light 연출을 사용합니다.")]
     [InspectorName("피격 강도"), SerializeField] private ImpactLevel impactLevel = ImpactLevel.Light;
     public ImpactLevel ImpactLevel => impactLevel;
@@ -57,16 +53,18 @@ public class AttackData : ScriptableObject
     [InspectorName("강공격 방어 밀림 거리 (0 = 공통값)"), SerializeField, Min(0f)] private float heavyGuardKnockbackDistance;
     public float HeavyGuardKnockbackDistance => heavyGuardKnockbackDistance;
 
-    [Header("공격 종류")]
+    [Header("방어 가능 여부와 패링 결과")]
     [Tooltip("Normal: 가드·패링 가능 / Special: 가드·패링 불가")]
     [SerializeField] private AttackType type = AttackType.Normal;
     public AttackType Type => type;
     public bool CanGuard => Type == AttackType.Normal;
 
-    [Header("패링당했을 때")]
     [Tooltip("일반 타격에만 적용합니다. 강공격은 패링당해도 모션을 끝까지 재생하고, 위협공격은 패링할 수 없습니다.")]
     [SerializeField] private ParryResponse parryResponse = ParryResponse.Rebound;
     public bool CanRebound => CanGuard && ImpactLevel != ImpactLevel.Heavy && parryResponse == ParryResponse.Rebound;
+
+    [Tooltip("패링당한 공격자에게 쌓이는 기본 체간 피해입니다. 공격자의 레벨 보정 대신 패링한 플레이어의 공격력 배율을 적용합니다.")]
+    [Min(0f)] public float ReflectedPostureDamage;
 
     [Header("사거리 (0 = 미설정)")]
     [Tooltip("최대 거리")]
@@ -87,7 +85,7 @@ public class AttackData : ScriptableObject
     /// <summary>60fps 기준 클립에 재생 속도를 적용한 초당 진행 프레임 수. 게임 FPS와는 별개입니다.</summary>
     public float FramesPerSecond => FrameRate * AnimationSpeed;
 
-    [Header("타이밍 설정 (프레임 단위 입력)")]
+    [Header("공격 모션과 타격 구간 (프레임)")]
     [Tooltip("애니메이션의 전체 프레임 수")]
     [Min(1f)]
     public float totalFrames = 60f;

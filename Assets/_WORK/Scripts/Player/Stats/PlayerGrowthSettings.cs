@@ -20,17 +20,28 @@ public sealed class PlayerGrowthSettings : ScriptableObject
         }
     }
 
-    [Header("초기 스탯")]
+    [Header("새 게임 시작 능력치")]
     [Min(1)] public int InitialLevel = 1;
     [Min(1f)] public float InitialHealth = 560f;
     [Min(1f)] public float InitialPosture = 210f;
     [Min(0f)] public float InitialAttackPower = 3f;
 
-    [Header("성장")]
-    [Min(1)] public int ExpPerLevel = 10;
+    [Header("레벨업에 필요한 경험치")]
+    [InspectorName("현재 레벨에 곱할 기본 경험치"), Min(1)] public int ExpPerLevel = 10;
+
+    [Header("능력 포인트 1당 증가량")]
     [Min(0f)] public float HealthPerPoint = 40f;
     [Min(0f)] public float PosturePerPoint = 15f;
     [Min(0f)] public float AttackPowerPerPoint = 0.25f;
+
+    public PlayerData CreateInitialPlayerData() => new()
+    {
+        level = InitialLevel,
+        maxHp = InitialHealth,
+        currentHp = InitialHealth,
+        maxPosture = InitialPosture,
+        attackPower = InitialAttackPower
+    };
 
     public float GetStatIncrease(PlayerStatType statType)
     {

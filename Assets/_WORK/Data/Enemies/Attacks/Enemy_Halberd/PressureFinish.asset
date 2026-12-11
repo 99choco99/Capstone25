@@ -19,7 +19,6 @@ MonoBehaviour:
   type: 0
   parryResponse: 0
   animationClip: {fileID: 7400000, guid: 5006accdf7574a1449b2cca3d5f50c5b, type: 2}
-  ReboundHoldTime: 1.26666667
   animationStateName: ComboFinish
   animationSpeed: 1
   totalFrames: 59
@@ -32,7 +31,7 @@ MonoBehaviour:
     damageMultiplier: 1
   NextComboAttack: {fileID: 0}
   NextComboStartFrame: 0
-  WindUpResistanceStartFrame: 0
+  ResistWindUpHit: 1
   playSpeed:
     serializedVersion: 2
     m_Curve:
@@ -93,9 +92,9 @@ MonoBehaviour:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
-  maxDistance: 4.775
+  maxDistance: 3.975
   attackWeight: 0
   allowedSituations: 0
   RequireContactForCombo: 0
-  minStartDistance: 3.8
+  minStartDistance: 2.325
   startRangeMargin: 0

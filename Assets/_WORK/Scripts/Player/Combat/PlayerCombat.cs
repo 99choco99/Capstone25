@@ -47,6 +47,9 @@ public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefender
         CurrentWeapon.ResetHitPoints();
     }
 
+    /// <summary>
+    /// 공격 확정. 검 판정이 열릴 시간을 적에게 알려줌
+    /// </summary>
     public void CommitAttack(float currentFrame)
     {
         PlayerAttackData attack = CurrentAttack;
@@ -117,7 +120,7 @@ public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefender
 
     //============ 공격 종료와 재공격 대기 ============
 
-    public void CloseHitWindow(bool keepAnimPush = false)
+    private void CloseHitWindow(bool keepAnimPush = false)
     {
         if (!keepAnimPush)
             player.Motor.StopAnimPush();

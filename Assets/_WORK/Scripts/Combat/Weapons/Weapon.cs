@@ -14,12 +14,11 @@ public class Weapon : MonoBehaviour
 
     public WeaponSlot Slot => weaponSlot;
     public int WeaponGroup => weaponGroup;
-    public float HitCheckRadius => hitCheckRadius;
     public IReadOnlyList<Transform> HitPoints => hitPoints;
     public GameObject OwnerObject => ownerTransform.gameObject;
+
 #if UNITY_EDITOR
-    // Baker는 실제 타격창으로 잘린 선분만 읽는다. 플레이어 빌드에는 이 관측 지점이 없다.
-    public static event System.Action<Weapon, Transform, Vector3, Vector3> EditorHitSweep;
+    internal event System.Action<Vector3, Vector3, float, float> SweepChecked;
 #endif
 
     private IWeaponOwner owner;
@@ -125,7 +124,7 @@ public class Weapon : MonoBehaviour
     /// <summary>타격인지 확인. 공격판정 첫번째 지점</summary>
     internal void CheckHitWindow(float previousFrame, float currentFrame, float startFrame, float endFrame)
     {
-        if (!AttackHitWindow.TryGetSweepRatios(previousFrame, currentFrame, startFrame, endFrame, out float startRatio, out float endRatio))
+        if (!AttackHitWindow.GetHitCheckRange(previousFrame, currentFrame, startFrame, endFrame, out float startRatio, out float endRatio))
             return;
 
         isCheckingHits = true;
@@ -136,7 +135,8 @@ public class Weapon : MonoBehaviour
             Vector3 start = startRatio > 0f ? Vector3.Lerp(previous, current, startRatio) : previous;
             Vector3 end = endRatio < 1f ? Vector3.Lerp(previous, current, endRatio) : current;
 #if UNITY_EDITOR
-            EditorHitSweep?.Invoke(this, hitPoints[i], start, end);
+            if (SweepChecked != null && !hitPoints[i].name.StartsWith("HitPoint_Shaft_", System.StringComparison.Ordinal))
+                SweepChecked(start, end, hitCheckRadius, currentFrame);
 #endif
             CheckBodyContacts(start, end);
         }

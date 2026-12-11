@@ -19,7 +19,6 @@ public class EnemyAttackDataEditor : Editor
         // 여러 공격을 함께 편집할 때도 선택한 공격 모두에 적용되는 설정만 보여준다.
         bool canParry = attacks.All(attack => attack.HasHitWindow && attack.CanGuard);
         bool canSetParryResponse = canParry && attacks.All(attack => attack.ImpactLevel != ImpactLevel.Heavy);
-        bool canRebound = canSetParryResponse && attacks.All(attack => attack.CanRebound);
         bool canSetGuardDistance = canParry && attacks.All(attack => attack.ImpactLevel == ImpactLevel.Heavy);
         bool enterChildren = true;
         while (property.NextVisible(enterChildren))
@@ -27,7 +26,6 @@ public class EnemyAttackDataEditor : Editor
             enterChildren = false;
             if (property.name == nameof(AttackData.ReflectedPostureDamage) && !canParry
                 || property.name == "parryResponse" && !canSetParryResponse
-                || property.name == nameof(EnemyAttackData.ReboundHoldTime) && !canRebound
                 || property.name == "heavyGuardKnockbackDistance" && !canSetGuardDistance
                 || hasHitWindows && property.name is ("preferredStartDistance" or "startRangeMargin"))
                 continue;

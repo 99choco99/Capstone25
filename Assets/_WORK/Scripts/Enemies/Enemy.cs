@@ -63,7 +63,6 @@ public class Enemy : MonoBehaviour
         Sense = GetComponent<EnemySense>();
         AttackObserver = GetComponent<EnemyAttackObserver>();
 
-        // 최초 생성 위치를 기억합니다. 비활성화 후 다시 켜져도 귀환 위치는 유지합니다.
         SpawnPosition = transform.position;
         SpawnRotation = transform.rotation;
         StateMachine = new EnemyStateMachine(this);

@@ -28,38 +28,31 @@ public sealed class CombatSettings : ScriptableObject
     [Header("넉백")]
     public KnockbackSettings Knockback = new();
 
-    [Header("플레이어 공용 입력 버퍼 (게임 시간 / 초)")]
+    // 등급별 수치와 밀림 곡선의 원본은 Resources/CombatSettings 에셋이다. 새 설정이 필요하면 그 에셋을 복제한다.
+    [Header("피격 강도별 경직·히트스톱·흔들림")]
+    [InspectorName("Light - 약한 공격"), SerializeField]
+    private ImpactReaction light = new();
+
+    [InspectorName("Medium - 중간 공격"), SerializeField]
+    private ImpactReaction medium = new();
+
+    [InspectorName("Heavy - 강한 공격"), SerializeField]
+    private ImpactReaction heavy = new();
+
+    [Header("플레이어 입력 버퍼 (초)")]
     [Min(0f)] public float PlayerInputBufferTime = 0.25f;
 
-    [Header("플레이어 가드·패링 (게임 시간 / 초)")]
+    [Header("플레이어 가드 입력과 패링 판정 (초)")]
     [InspectorName("기본 패링 시간"), Min(0f)] public float ParryWindow = 0.2f;
     [InspectorName("반복 방어 재입력 허용 시작"), Min(0f)] public float GuardRepeatInputStartTime = 0.2f;
     [InspectorName("반복 방어 효과 유지 시간"), Min(0f)] public float GuardRepeatEffectDuration = 0.6f;
+    [InspectorName("가드 입력 직후 제자리 유지 시간"), Min(0f)] public float GuardInputLockTime = 0.12f;
+
+    [Header("플레이어가 막은 뒤 재방어·행동 복귀 (초)")]
     [InspectorName("중간 가드 반동 후 재방어 허용"), Min(0f)] public float GuardReinputMediumDelay = 0.4f;
     [InspectorName("강한 가드 반동 후 재방어 허용"), Min(0f)] public float GuardReinputHeavyDelay = 0.8f;
-    [InspectorName("가드 입력 직후 제자리 유지 시간"), Min(0f)] public float GuardInputLockTime = 0.12f;
     [InspectorName("플레이어 가드 후 행동 대기"), Min(0f)] public float PlayerGuardRecoveryDuration = 0.5f;
     [InspectorName("플레이어 패링 후 행동 대기"), Min(0f)] public float PlayerParryRecoveryDuration = 0.2f;
-
-    [Header("적 거리 여유 (유닛)")]
-    [Tooltip("적의 후속타·이동 거리 판정에 쓰는 공통 여유 거리(m)")]
-    [InspectorName("공통 거리 여유"), Min(0f)] public float EnemyDistanceMargin = 0.2f;
-
-    /// <summary>적이 패링으로 반격을 예약한 뒤, 반격을 고르기까지 기다리는 시간.</summary>
-    [Header("적 공통 AI (게임 시간 / 초)")]
-    [Min(0f)] public float EnemyParryReactionDuration = 0.13333334f;
-    [Tooltip("연속 방어를 판단하는 간격. 첫 방어 반응 시간은 별도.")]
-    [Min(0f)] public float EnemyDefenseDecisionInterval = 0.1f;
-    [InspectorName("적 뒷점프 재사용 대기 (초)"), Min(0f)] public float EnemyBackstepCooldown = 8f;
-
-    [Header("적 가드·패링과 반격 (게임 시간 / 초)")]
-    [InspectorName("연속 가드 기억 시간 (초)"), Min(0f)] public float EnemyGuardChainMemoryDuration = 1f;
-    [Tooltip("적의 반격 첫 타가 플레이어의 방어 복귀 뒤에 닿도록 더하는 시간.")]
-    [InspectorName("반격 첫 타 여유"), Min(0f)] public float CounterDefenseMargin = 0.1f;
-
-    [Header("패링당한 공격자의 복귀")]
-    [InspectorName("플레이어가 패링당한 후 행동 대기"), Min(0f)] public float PlayerParriedRecoveryDuration = 0.4f;
-    [InspectorName("적 반동 이후 행동 가능 진행도"), Range(0f, 1f)] public float EnemyReboundExitProgress = 0.6f;
 
     [Header("플레이어 회피 (게임 시간 / 초)")]
     [InspectorName("회피 무적 시간"), Min(0f)] public float PlayerDodgeInvincibleDuration = 0.2f;
@@ -72,6 +65,26 @@ public sealed class CombatSettings : ScriptableObject
     [InspectorName("복귀 시작 후 행동 대기 (초)"), Min(0f)] public float PlayerKnockdownRecoveryDuration = 0.65f;
     [Tooltip("회피 입력으로 복귀할 때 대기 시간만 이 배율로 나눕니다.")]
     [InspectorName("회피 입력 복귀 시간 단축 배율"), Min(1f)] public float PlayerKnockdownEarlyRecoveryMultiplier = 1.25f;
+
+    [Header("적 이동·후속타 거리와 뒷점프")]
+    [Tooltip("적의 후속타·이동 거리 판정에 쓰는 공통 여유 거리(m)")]
+    [InspectorName("공통 거리 여유"), Min(0f)] public float EnemyDistanceMargin = 0.2f;
+    [InspectorName("적 뒷점프 재사용 대기 (초)"), Min(0f)] public float EnemyBackstepCooldown = 8f;
+
+    [Header("적 방어 판단과 연속 가드 (초)")]
+    [Tooltip("연속 방어를 판단하는 간격. 첫 방어 반응 시간은 별도.")]
+    [Min(0f)] public float EnemyDefenseDecisionInterval = 0.1f;
+    [InspectorName("연속 가드 기억 시간 (초)"), Min(0f)] public float EnemyGuardChainMemoryDuration = 1f;
+
+    /// <summary>적이 패링으로 반격을 예약한 뒤, 반격을 고르기까지 기다리는 시간.</summary>
+    [Header("적이 패링한 뒤 반격 (초)")]
+    [Min(0f)] public float EnemyParryReactionDuration = 0.13333334f;
+    [Tooltip("적의 반격 첫 타가 플레이어의 방어 복귀 뒤에 닿도록 더하는 시간.")]
+    [InspectorName("반격 첫 타 여유"), Min(0f)] public float CounterDefenseMargin = 0.1f;
+
+    [Header("패링당한 공격자의 복귀")]
+    [InspectorName("플레이어가 패링당한 후 행동 대기"), Min(0f)] public float PlayerParriedRecoveryDuration = 0.4f;
+    [InspectorName("적 반동 이후 행동 가능 진행도"), Range(0f, 1f)] public float EnemyReboundExitProgress = 0.6f;
 
     [Header("체간 회복")]
     [InspectorName("플레이어 체간 회복")]
@@ -106,24 +119,13 @@ public sealed class CombatSettings : ScriptableObject
     [Tooltip("인살 성공 시 회복하는 최대 체간의 비율. 스킬 보너스는 별도.")]
     [InspectorName("인살 성공 시 최대 체간 회복 비율"), Range(0f, 1f)] public float DeathblowPostureRecoveryRatio = 0.34f;
 
-    [Header("타격 연출 (히트스톱·화면 흔들림)")]
+    [Header("체간 붕괴·인살 연출과 공통 히트스톱 배율")]
     [Tooltip("0은 정지, 1은 정상 속도.")]
     [InspectorName("히트스톱 중 시간 배율"), Range(0f, 1f)] public float HitStopTimeScale = 0.05f;
     [InspectorName("인살 히트스톱 (실제 초)"), Min(0f)] public float DeathblowHitStopDuration = 0.06f;
     [InspectorName("인살 화면 흔들림 강도"), Min(0f)] public float DeathblowShakeStrength = 0.25f;
     [InspectorName("붕괴 히트스톱 (실제 초)"), Min(0f)] public float PostureBreakHitStopDuration = 0.12f;
     [InspectorName("붕괴 화면 흔들림 강도"), Min(0f)] public float PostureBreakShakeStrength = 0.36f;
-
-    // 등급별 수치와 밀림 곡선의 원본은 Resources/CombatSettings 에셋이다. 새 설정이 필요하면 그 에셋을 복제한다.
-    [Header("공격 등급별 반응")]
-    [InspectorName("Light - 약한 공격"), SerializeField]
-    private ImpactReaction light = new();
-
-    [InspectorName("Medium - 중간 공격"), SerializeField]
-    private ImpactReaction medium = new();
-
-    [InspectorName("Heavy - 강한 공격"), SerializeField]
-    private ImpactReaction heavy = new();
 
     //============================== 공격별 타격 반응 ==============================
 
@@ -152,14 +154,6 @@ public sealed class CombatSettings : ScriptableObject
 
         //일반 공방
         return GetNormalKnockback(request.ImpactLevel, defense);
-    }
-
-    /// <summary>에디터에서 읽는 코드</summary>
-    public KnockbackSpec GetGuardKnockbackEditor(AttackData attack)
-    {
-        return attack.ImpactLevel == ImpactLevel.Heavy
-            ? GetHeavyGuardKnockback(attack.HeavyGuardKnockbackDistance)
-            : GetNormalKnockback(attack.ImpactLevel, DefenseType.Guard);
     }
 
     /// <summary>강공격일 때</summary>
