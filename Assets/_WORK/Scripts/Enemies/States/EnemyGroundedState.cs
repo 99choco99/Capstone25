@@ -57,7 +57,8 @@ public class EnemyGroundedState : EnemyState
                 break;
 
             case EnemyIntentType.Attack:
-                stateMachine.EnemyAttackState.EnterAttack(intent.AttackData);
+            case EnemyIntentType.Counter:
+                stateMachine.EnemyAttackState.EnterAttack(intent.AttackData, intent.Type == EnemyIntentType.Counter);
                 return;
 
             case EnemyIntentType.Guard:

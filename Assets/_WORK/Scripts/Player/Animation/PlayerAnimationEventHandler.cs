@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using System.Collections;
+using UnityEngine;
 
 [RequireComponent(typeof(Animator))]
 [DefaultExecutionOrder(-300)]
@@ -15,6 +16,18 @@ public class PlayerAnimationEventHandler : MonoBehaviour
     }
 
 
+    private void OnEnable()
+    {
+        if (Anim.updateMode == AnimatorUpdateMode.Fixed)
+            StartCoroutine(CheckAfterFixedAnimation());
+    }
+
+    private void OnDisable()
+    {
+        StopAllCoroutines();
+        evaluatedAttack = null;
+    }
+
     //루트모션 움직임 처리
     private void OnAnimatorMove()
     {
@@ -28,6 +41,22 @@ public class PlayerAnimationEventHandler : MonoBehaviour
 
     // Animator가 자세를 갱신한 뒤 검사하기 위해 LateUpdate
     private void LateUpdate()
+    {
+        if (Anim.updateMode != AnimatorUpdateMode.Fixed)
+            CheckEvaluatedAttack();
+    }
+
+    private IEnumerator CheckAfterFixedAnimation()
+    {
+        WaitForFixedUpdate endOfTick = new WaitForFixedUpdate();
+        while (true)
+        {
+            yield return endOfTick;
+            CheckEvaluatedAttack();
+        }
+    }
+
+    private void CheckEvaluatedAttack()
     {
         PlayerAttackState attack = evaluatedAttack;
         evaluatedAttack = null;

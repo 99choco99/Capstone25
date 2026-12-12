@@ -20,7 +20,6 @@ MonoBehaviour:
   parryResponse: 0
   NextComboAttack: {fileID: 0}
   NextComboStartFrame: 0
-  ResistWindUpHit: 0
   animationClip: {fileID: 7400000, guid: 157a62734a1572143973db97a166b4bd, type: 2}
   animationStateName: FlurryFinish
   animationSpeed: 0.95
@@ -101,8 +100,8 @@ MonoBehaviour:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
-  maxDistance: 3.625
-  minStartDistance: 3
+  maxDistance: 3.5
+  minStartDistance: 1
   attackWeight: 0
   allowedSituations: 3
   startRangeMargin: 0

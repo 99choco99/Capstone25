@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>AI의 의도 종류</summary>
-public enum EnemyIntentType { HoldPosition, Chase, Strafe, Attack, Guard }
+public enum EnemyIntentType { HoldPosition, Chase, Strafe, Attack, Guard, Counter }
 
 /// <summary>AI의 의도 정보</summary>
 public readonly struct EnemyIntent
@@ -26,6 +26,7 @@ public readonly struct EnemyIntent
     public static EnemyIntent Chase(Vector3 playerPosition, float stopDistance) => new(EnemyIntentType.Chase, playerPosition, stopDistance: stopDistance);
     public static EnemyIntent Strafe(Vector3 playerPosition) => new(EnemyIntentType.Strafe, playerPosition);
     public static EnemyIntent Attack(EnemyAttackData attack) => new(EnemyIntentType.Attack, default, attack);
+    public static EnemyIntent Counter(EnemyAttackData attack) => new(EnemyIntentType.Counter, default, attack);
     public static EnemyIntent Guard(DefenseType defense) => new(EnemyIntentType.Guard, default, null, defense);
 }
 
@@ -42,21 +43,18 @@ public class EnemyAIController : MonoBehaviour
     private EnemyAttackData lastPattern;
 
     private EnemyAttackSituation attackSituation = EnemyAttackSituation.Normal;
-    private bool hasRequestedStrafe;
-    // 일반 공격은 예약하지 않는다. 반격만 첫 타격이 들어갈 시각을 맞춰 기다린다.
-    private EnemyAttackData pendingCounter;
-    private float counterHitTime;
-    private float counterExpiresAt;
-    private float nextAttackTime;
+    private bool hasCheckedStrafe;
+    private bool approachAfterRetreat;
+
+    private float nextInitiativeTime;
     private float nextBackstepTime;
     private float chaseRetryTime;
     private float parryTime = float.NegativeInfinity;
 
     internal EnemyDefenseDecision Defense { get; private set; }
 
-    private bool IsAttackReady => Time.time >= nextAttackTime;
     public bool IsWaitingToChooseCounter => parryTime >= 0f;
-    public bool IsCounterAttack { get; private set; }
+    private static bool IsPlayerPostureBroken => Player.Instance != null && Player.Instance.Stats.IsPostureBroken;
 
     //============ 참조 연결 ============
 
@@ -83,23 +81,23 @@ public class EnemyAIController : MonoBehaviour
             return EnemyIntent.Hold();
         }
 
-        bool waitToChase = Time.time < chaseRetryTime;
+        bool shouldHoldPosition = Time.time < chaseRetryTime || enemy.StateMachine.EnemyGuardState.IsHoldingGuardPose;
         //시야에서 놓치면 추격 또는 대기
         if (!playerInfo.CanSeePlayer)
         {
             ResetCombat();
-            return waitToChase ? EnemyIntent.Hold() : EnemyIntent.Chase(playerInfo.LastPosition, data.combatRange);
+            return shouldHoldPosition ? EnemyIntent.Hold() : EnemyIntent.Chase(playerInfo.LastPosition, data.combatRange);
         }
 
         // 패링으로 얻은 반격 기회는 한 번만 사용
-        if (IsWaitingToChooseCounter || pendingCounter != null)
+        if (IsWaitingToChooseCounter)
             return SelectCounterIntent(playerInfo);
 
         //공격보다 방어 판단이 우선
         if (Defense.GetIntent() is EnemyIntent defenseIntent)
             return defenseIntent;
 
-        if (waitToChase)
+        if (shouldHoldPosition)
             return EnemyIntent.Hold();
 
         return SelectCombatIntent(playerInfo, canMove);
@@ -112,36 +110,47 @@ public class EnemyAIController : MonoBehaviour
     {
         float gap = playerInfo.Gap;
         bool isClose = gap <= data.CloseCombatDistance;
+        bool playerPostureBroken = IsPlayerPostureBroken;
+        bool waitingInCloseCombat = isClose && !playerPostureBroken && attackSituation == EnemyAttackSituation.Normal && Time.time < nextInitiativeTime;
+        bool canStrafe = canMove && !playerPostureBroken && (!isClose || waitingInCloseCombat);
         float observationGap = motor.ObservationGap;
         float maxStrafeGap = observationGap + data.strafeChaseMargin;
 
         // 약간 멀리 있을 때 strafe
-        if (!isClose && canMove && motor.IsStrafing && gap <= maxStrafeGap)
+        if (canStrafe && motor.IsStrafing && gap <= maxStrafeGap)
             return EnemyIntent.Strafe(playerInfo.LastPosition);
 
+        //추격
         if (gap > observationGap + CombatSettings.Current.EnemyDistanceMargin)
         {
             // 경계값 보정
             if (gap > maxStrafeGap)
-                hasRequestedStrafe = false;
+                hasCheckedStrafe = false;
             attackSituation = EnemyAttackSituation.Normal;
             return canMove ? EnemyIntent.Chase(playerInfo.LastPosition, observationGap) : EnemyIntent.Hold();
         }
 
         // 공격 전 옆걸음은 한 번만 요청
-        if (!isClose && canMove && !hasRequestedStrafe && attackSituation == EnemyAttackSituation.Normal
-            && (Player.Instance == null || !Player.Instance.Stats.IsPostureBroken))
+        if (canStrafe && !hasCheckedStrafe && attackSituation == EnemyAttackSituation.Normal)
         {
-            hasRequestedStrafe = true;
-            return EnemyIntent.Strafe(playerInfo.LastPosition);
+            if (waitingInCloseCombat)
+            {
+                foreach (EnemyAttackData pattern in data.pattern)
+                    if (pattern != null && pattern.IsRetreat && pattern.CanStartPattern(attackSituation) && CanRetreat(pattern, gap))
+                        return CommitAttack(EnemyIntent.Attack(pattern));
+            }
+
+            hasCheckedStrafe = true;
+            if (UnityEngine.Random.Range(0, 2) == 0)
+                return EnemyIntent.Strafe(playerInfo.LastPosition);
         }
 
-        if (!IsAttackReady)
+        if (waitingInCloseCombat)
             return EnemyIntent.Hold();
 
         EnemyAttackData attack = ChooseAttack(gap, attackSituation, out float approachGap);
         if (attack != null)
-            return CommitAttack(attack);
+            return CommitAttack(EnemyIntent.Attack(attack));
         if (canMove && approachGap > 0f)
             return EnemyIntent.Chase(playerInfo.LastPosition, approachGap);
         return EnemyIntent.Hold();
@@ -149,38 +158,25 @@ public class EnemyAIController : MonoBehaviour
 
     //============ 반격 ============
 
-    /// <summary>패링 후 반격 하나를 예약하고, 시작할 때까지 그 기술의 사거리가 유지된 경우에만 실행한다.</summary>
+    /// <summary>패링 후 플레이어가 복귀하면 그때의 거리에서 쓸 반격을 한 번 고른다.</summary>
     private EnemyIntent SelectCounterIntent(in EnemySenseInfo playerInfo)
     {
-        if (IsWaitingToChooseCounter)
+        float elapsed = Time.time - parryTime;
+        if (elapsed >= data.Timeout)
         {
-            CombatSettings settings = CombatSettings.Current;
-            if (Time.time < parryTime + settings.EnemyParryReactionDuration)
-                return EnemyIntent.Hold();
-
-            float hitTime = parryTime + settings.PlayerParriedRecoveryDuration + settings.CounterDefenseMargin;
-            parryTime = float.NegativeInfinity;
-            EnemyAttackData attack = ChooseAttack(playerInfo.Gap, EnemyAttackSituation.Counter, out _);
-            if (attack == null)
-                return EnemyIntent.Hold();
-
-            // 플레이어의 반동 복귀에 맞춰 첫 타격이 오도록 시작을 늦춘다.
-            pendingCounter = attack;
-            counterHitTime = hitTime;
-            counterExpiresAt = Time.time + data.Timeout;
-            nextAttackTime = Mathf.Max(Time.time, hitTime - attack.GetStartupTime());
-        }
-
-        EnemyAttackData counter = pendingCounter;
-        if (Time.time >= counterExpiresAt || !IsInStartRange(counter, playerInfo.Gap)
-            || (counter.IsRetreat && !CanRetreat(counter, playerInfo.Gap)))
-        {
-            // 기회를 놓쳤다면 다른 반격으로 바꾸지 않기
-            nextAttackTime = Mathf.Max(nextAttackTime, counterHitTime);
-            pendingCounter = null;
+            ClearPlannedAttack();
             return EnemyIntent.Hold();
         }
-        return IsAttackReady ? CommitAttack(counter) : EnemyIntent.Hold();
+
+        // 플레이어가 반동에서 복귀한 뒤 반격을 시작한다.
+        CombatSettings settings = CombatSettings.Current;
+        if (elapsed < settings.PlayerParriedRecoveryDuration + settings.CounterDefenseMargin
+            || Player.Instance?.StateMachine?.CurrentState is PlayerAttackState { IsRebounding: true })
+            return EnemyIntent.Hold();
+
+        ClearPlannedAttack();
+        EnemyAttackData counter = ChooseAttack(playerInfo.Gap, EnemyAttackSituation.Counter, out _);
+        return counter != null ? CommitAttack(EnemyIntent.Counter(counter)) : EnemyIntent.Hold();
     }
 
     /// <summary>상대 검을 튕긴 시각을 기록해 패링 반응이 끝난 뒤 반격을 고르게 한다.</summary>
@@ -188,16 +184,16 @@ public class EnemyAIController : MonoBehaviour
 
     //============ 방어 판단과 기록 ============
 
-    private void ClearCounter()
+    private void ClearPlannedAttack()
     {
-        pendingCounter = null;
         parryTime = float.NegativeInfinity;
+        approachAfterRetreat = false;
     }
 
     /// <summary>적의 가드, 패링 결과를 기록</summary>
     public void RecordDefenseResult(DefenseType defense)
     {
-        ClearCounter();
+        ClearPlannedAttack();
         Defense.RecordDefenseResult(defense);
         attackSituation = defense == DefenseType.Guard ? EnemyAttackSituation.AfterGuard : EnemyAttackSituation.Normal;
     }
@@ -218,8 +214,9 @@ public class EnemyAIController : MonoBehaviour
         approachGap = 0f;
         attackCandidates.Clear();
 
-        Player player = Player.Instance;
-        bool isPlayerPostureBroken = player != null && player.Stats.IsPostureBroken;
+        bool isPlayerPostureBroken = IsPlayerPostureBroken;
+        bool normalExchange = situation == EnemyAttackSituation.Normal && !isPlayerPostureBroken;
+        bool waitingForInitiative = normalExchange && Time.time < nextInitiativeTime;
         foreach (EnemyAttackData attack in data.pattern)
         {
             //사용 불가 패턴들은 제외
@@ -237,12 +234,21 @@ public class EnemyAIController : MonoBehaviour
                 continue;
             }
 
+            if (situation == EnemyAttackSituation.Counter && !attack.HasHitWindow)
+                continue;
+
+            if (waitingForInitiative && !attack.IsRetreat)
+                continue;
+
             //후퇴할 공간이나 시간이 부족하면 제외
             if (attack.IsRetreat && !CanRetreat(attack, gap))
                 continue;
 
             AddAttackCandidate(attack);
         }
+
+        if (normalExchange && approachAfterRetreat && attackCandidates.Count == 1 && approachGap > 0f)
+            return null;
 
         return PickAttackInCandidate();
     }
@@ -314,25 +320,21 @@ public class EnemyAIController : MonoBehaviour
     //============ 공격 시작과 접촉 기록 ============
 
     /// <summary>준비한 계획을 정리하고 실행할 공격을 행동 의도로 반환</summary>
-    private EnemyIntent CommitAttack(EnemyAttackData attack)
+    private EnemyIntent CommitAttack(EnemyIntent intent)
     {
-        IsCounterAttack = pendingCounter != null;
-        ClearCounter();
-        hasRequestedStrafe = false;
+        ClearPlannedAttack();
+        hasCheckedStrafe = false;
         Defense.ClearGuardCount();
         attackSituation = EnemyAttackSituation.Normal;
-        return EnemyIntent.Attack(attack);
+        return intent;
     }
 
-    /// <summary>콤보의 첫 모션만 새 공격 패턴으로 기록한다.</summary>
+    /// <summary>콤보의 첫 모션만 새 공격 패턴으로 기록</summary>
     public void AttackStart(EnemyAttackData attack, bool startsPattern)
     {
         //콤보 후속타는 새 패턴으로 기록하지 않음
         if (!startsPattern)
-        {
-            IsCounterAttack = false;
             return;
-        }
 
         if (attack.PatternType == EnemyAttackPatternType.None)
             return;
@@ -342,12 +344,16 @@ public class EnemyAIController : MonoBehaviour
 
     //============ 공격 종료와 후속 공방 ============
 
+    internal void RecordSwingEnd() => nextInitiativeTime = Time.time + 1.5f;
+
     /// <summary>공격 종료 결과를 기록하고 다음 교전을 준비</summary>
     public void FinishAttack(bool completed)
     {
         if (completed && lastPattern != null && lastPattern.IsRetreat)
+        {
             nextBackstepTime = Time.time + CombatSettings.Current.EnemyBackstepCooldown;
-        IsCounterAttack = false;
+            approachAfterRetreat = UnityEngine.Random.Range(0, 2) == 0;
+        }
     }
 
     //============ 전투 초기화 ============
@@ -357,20 +363,18 @@ public class EnemyAIController : MonoBehaviour
     {
         ResetCombat();
         lastPattern = null;
+        nextInitiativeTime = 0f;
         nextBackstepTime = 0f;
         chaseRetryTime = 0f;
     }
 
-    /// <summary>준비한 공격·방어·거리 유지 계획을 비워 현재 교전을 초기화</summary>
+    /// <summary>현재 교전을 초기화</summary>
     public void ResetCombat()
     {
-        ClearCounter();
-        nextAttackTime = Time.time;
+        ClearPlannedAttack();
         Defense?.Reset();
 
-        hasRequestedStrafe = false;
-        IsCounterAttack = false;
-        // 공격 도중 비활성화될 때는 공격 상태를 나가지 않아도 접촉 기록을 비운다.
+        hasCheckedStrafe = false;
         enemy?.StateMachine?.EnemyAttackState.ResetAttackContact();
         attackSituation = EnemyAttackSituation.Normal;
     }

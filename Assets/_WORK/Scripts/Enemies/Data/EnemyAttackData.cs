@@ -37,9 +37,6 @@ public class EnemyAttackData : AttackData
     private float preferredStartDistance;
     [InspectorName("공격 시작 거리 여유"), SerializeField, Min(0f)] private float startRangeMargin;
 
-    [Header("공격 준비 중 경직 저항")]
-    public bool ResistWindUpHit;
-
     [Header("재생 속도 곡선")]
     public AnimationCurve playSpeed = AnimationCurve.Linear(0f, 1f, 1f, 1f);
 
@@ -111,18 +108,6 @@ public class EnemyAttackData : AttackData
         patternType != EnemyAttackPatternType.None && attackWeight > 0f && (allowedSituations & situation) != 0;
 
     public float GetPlaySpeed(float normalizedTime) => ApplySpeedMultiplier(playSpeed.Evaluate(Mathf.Clamp01(normalizedTime)));
-
-    public float GetStartupTime()
-    {
-        float firstHitFrame = ActiveStartFrame;
-        float slowestSpeed = float.PositiveInfinity;
-        for (int i = 0; i <= 8; i++)
-        {
-            float normalizedTime = firstHitFrame * i / (8f * Mathf.Max(1f, totalFrames));
-            slowestSpeed = Mathf.Min(slowestSpeed, GetPlaySpeed(normalizedTime));
-        }
-        return firstHitFrame / (FrameRate * slowestSpeed);
-    }
 
     public bool IsInStartRange(float gap) => gap >= MinDistance && gap <= StartMaxDistance;
 }

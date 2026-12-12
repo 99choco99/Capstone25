@@ -57,7 +57,7 @@ public class CombatFeedback : MonoBehaviour
         else if (result.DefenseType == DefenseType.Guard)
         {
             sound = result.Request.IsHeavyAttack ? SfxKeys.HeavyGuardHit : SfxKeys.GuardHit;
-            effect = VfxKeys.GuardHit;
+            effect = result.Request.IsHeavyAttack ? VfxKeys.Parry : VfxKeys.GuardHit;
         }
 
         PlaySound(sound, effectPoint);

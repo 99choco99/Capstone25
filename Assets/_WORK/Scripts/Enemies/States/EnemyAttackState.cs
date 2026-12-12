@@ -5,6 +5,7 @@ using SoundEffectManager;
 public class EnemyAttackState : EnemyState
 {
     private EnemyAttackData nextAttack;
+    private bool isCounterOpening;
     private bool hasAttackContact;
     private AttackPhase phase;
     private float prevFrame;
@@ -22,16 +23,17 @@ public class EnemyAttackState : EnemyState
     internal float TargetGap => nextAttack != null && nextAttack.HasHitWindow ? nextAttack.defaultStartDistance : 0f;
 
     public override bool CanEnterHitState => IsRebounding
-        || (phase == AttackPhase.Recovery && nextAttack == null)
-        || (phase == AttackPhase.WindUp && !enemy.AIController.IsCounterAttack && !Attack.ResistWindUpHit);
+        || phase == AttackPhase.Recovery
+        || (phase == AttackPhase.WindUp && !isCounterOpening && Attack.Type != AttackType.Special);
 
     public EnemyAttackState(Enemy enemy, EnemyStateMachine stateMachine) : base(enemy, stateMachine) { }
 
     //============ 공격 진입과 준비 ============
 
-    internal void EnterAttack(EnemyAttackData attack)
+    internal void EnterAttack(EnemyAttackData attack, bool isCounter = false)
     {
         nextAttack = attack;
+        isCounterOpening = isCounter;
         stateMachine.TransitionTo(this);
     }
 
@@ -153,6 +155,7 @@ public class EnemyAttackState : EnemyState
         if (phase == AttackPhase.Active && currentFrame >= Attack.RecoveryStartFrame)
         {
             phase = AttackPhase.Recovery;
+            enemy.AIController.RecordSwingEnd();
             enemy.Combat.CloseAttackHitWindow(true);
         }
 
@@ -175,6 +178,7 @@ public class EnemyAttackState : EnemyState
             return false;
         }
 
+        isCounterOpening = false;
         ReadyAttack(comboAttack, false);
         return true;
     }
@@ -213,6 +217,7 @@ public class EnemyAttackState : EnemyState
     {
         nextAttack = null;
         phase = AttackPhase.Rebound;
+        enemy.AIController.RecordSwingEnd();
 
         enemy.Combat.CloseAttackHitWindow();
         enemy.Motor.Stop();

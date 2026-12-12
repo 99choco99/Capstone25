@@ -32,7 +32,6 @@ MonoBehaviour:
   NextComboStartFrame: 0
   RequireContactForCombo: 0
   weaponGroup: 0
-  ResistWindUpHit: 1
   playSpeed:
     serializedVersion: 2
     m_Curve:
@@ -93,8 +92,8 @@ MonoBehaviour:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
-  maxDistance: 2.8
-  minStartDistance: 0.8
+  maxDistance: 2.75
+  minStartDistance: 1
   attackWeight: 28
   allowedSituations: 7
   startRangeMargin: 0

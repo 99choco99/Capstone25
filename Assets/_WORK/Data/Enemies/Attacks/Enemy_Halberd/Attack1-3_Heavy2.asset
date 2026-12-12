@@ -31,7 +31,6 @@ MonoBehaviour:
     damageMultiplier: 1
   NextComboAttack: {fileID: 0}
   NextComboStartFrame: 0
-  ResistWindUpHit: 1
   playSpeed:
     serializedVersion: 2
     m_Curve:
@@ -92,8 +91,8 @@ MonoBehaviour:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
-  maxDistance: 4.55
-  minStartDistance: 2.45
+  maxDistance: 4.5
+  minStartDistance: 2.5
   patternType: 1
   attackWeight: 25
   allowedSituations: 3

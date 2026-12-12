@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Animations;
 
 [DefaultExecutionOrder(-300)]
 public class Weapon : MonoBehaviour
@@ -23,6 +24,9 @@ public class Weapon : MonoBehaviour
 
     private IWeaponOwner owner;
     private Transform ownerTransform;
+    private Transform gripBone;
+    private Vector3 gripPosition;
+    private Quaternion gripRotation;
     private bool isHitWindowOpen;
     private bool isCheckingHits;
     private TrailRenderer attackTrail;
@@ -46,6 +50,13 @@ public class Weapon : MonoBehaviour
         }
 
         ownerTransform = ownerComponent.transform;
+        if (TryGetComponent(out ParentConstraint grip) && grip.constraintActive && grip.sourceCount == 1)
+        {
+            gripBone = grip.GetSource(0).sourceTransform;
+            gripPosition = grip.GetTranslationOffset(0);
+            gripRotation = Quaternion.Euler(grip.GetRotationOffset(0));
+        }
+
         if (hitPoints == null || hitPoints.Length == 0)
         {
             Debug.LogError("Weapon: 무기에 hitPoint가 설정되지 않아 공격 판정을 비활성화합니다.", this);
@@ -214,6 +225,10 @@ public class Weapon : MonoBehaviour
     {
         if (currentHitPoints == null || !isActiveAndEnabled)
             return false;
+
+        // 고정 틱에서는 손이 먼저 움직이므로 판정점을 읽기 전에 무기를 손에 맞춘다.
+        if (gripBone != null && Time.inFixedTimeStep)
+            transform.SetPositionAndRotation(gripBone.TransformPoint(gripPosition), gripBone.rotation * gripRotation);
 
         for (int i = 0; i < hitPoints.Length; i++)
             currentHitPoints[i] = hitPoints[i].position;
