@@ -76,9 +76,7 @@ public sealed class KnockbackCalculator
 
     //============================== AnimPush ==============================
 
-    /// <summary>
-    /// AnimPush 시작 세팅. 일반 넉백이랑 같은 프레임에 계산되기 때문에 값도 같이써야됨. 
-    /// </summary>
+    /// <summary>AnimPush 시작 세팅. 일반 넉백이랑 같은 프레임에 계산되기 때문에 값도 같이써야됨.</summary>
     public bool SetAnimPush(Transform source, Vector3 horizontalOffset)
     {
         if (!IsActive)
@@ -90,9 +88,7 @@ public sealed class KnockbackCalculator
         return true;
     }
     
-    /// <summary>
-    /// 1프레임당 이동할 AnimPush 수치 계산
-    /// </summary>
+    /// <summary>1프레임당 이동할 AnimPush 수치 계산</summary>
     public Vector3 CalculateAnimPush(Vector3 attackerMovement, Vector3 defenderPosition)
     {
         float attackerForwardDistance = Vector3.Dot(attackerMovement, knockbackDirection);

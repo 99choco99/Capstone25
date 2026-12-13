@@ -27,7 +27,7 @@ public class EnemyAttackDataEditor : Editor
             if (property.name == nameof(AttackData.ReflectedPostureDamage) && !canParry
                 || property.name == "parryResponse" && !canSetParryResponse
                 || property.name == "heavyGuardKnockbackDistance" && !canSetGuardDistance
-                || hasHitWindows && property.name is ("preferredStartDistance" or "startRangeMargin"))
+                || hasHitWindows && property.name == "startRangeMargin")
                 continue;
 
             if (hasHitWindows && property.name is "activeStartFrame" or "recoveryStartFrame")

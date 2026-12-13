@@ -8,7 +8,7 @@ public class HitStopManager : MonoBehaviour
 
     private Coroutine hitStopRoutine;
     private float timeScaleBeforeHitStop = 1f;
-    private float hitStopEndTime;
+    private double hitStopEndTime;
 
     private void Awake()
     {
@@ -37,10 +37,10 @@ public class HitStopManager : MonoBehaviour
         if (!isActiveAndEnabled || duration <= 0f)
             return;
 
-        float endTime = Time.unscaledTime + duration;
+        double endTime = Time.realtimeSinceStartupAsDouble + duration;
         if (hitStopRoutine != null)
         {
-            hitStopEndTime = Mathf.Max(hitStopEndTime, endTime);
+            hitStopEndTime = System.Math.Max(hitStopEndTime, endTime);
             return;
         }
 
@@ -57,10 +57,11 @@ public class HitStopManager : MonoBehaviour
             Mathf.Clamp01(CombatSettings.Current.HitStopTimeScale));
         Time.timeScale = targetTimeScale;
 
-        while (Time.unscaledTime < hitStopEndTime)
+        do
         {
             yield return null;
         }
+        while (Time.realtimeSinceStartupAsDouble < hitStopEndTime);
 
         ResetTimeScale();
     }

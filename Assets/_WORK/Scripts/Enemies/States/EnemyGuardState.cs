@@ -5,12 +5,13 @@ public class EnemyGuardState : EnemyState
     private enum GuardMotion { None, Hold, GuardHit }
 
     private const float GuardHitPoseDuration = 0.2f;
-    private float guardHitPoseEndsAt;    // 막기 성공 모션이 Animator에 반영되기 전에 이동·대기 자세로 덮이는 것을 막는다.
-    private float? guardHoldEndsAt;      // 피격 후 가드로 복귀하면 이 시각까지 후속타에 대비한다. 그사이라도 못 막으면 다시 피격된다.
+    private float guardHitPoseEndsAt;    // 가드·패링 성공 모션을 최소 언제까지 유지할지
+    private float? guardHoldEndsAt;      // 피격 후 가드 상태를 최소 언제까지 유지할지
     private GuardMotion guardMotion;     // 어떤 가드를 쓸지
     private bool watchForNextAttack;       // 다음 공격을 대비해 guard상태에 머무를지
 
     public EnemyGuardState(Enemy enemy, EnemyStateMachine stateMachine) : base(enemy, stateMachine) { }
+    internal bool IsHoldingGuardPose => Time.time < guardHitPoseEndsAt;
     public override PostureRecoveryMode PostureRecoveryMode => guardHoldEndsAt.HasValue ? PostureRecoveryMode.Disabled : PostureRecoveryMode.Normal;
 
     //============ 가드 진입 ============
@@ -69,16 +70,17 @@ public class EnemyGuardState : EnemyState
             enemy.Motor.RotateToTarget(playerInfo.LastPosition);
 
         bool keepGuardForAttack = attackInRange || (canCheckDefense && watchForNextAttack && observer.HasComboAttackThreat());
-        UpdateGuardPose(prepareGuard);
+        if (canCheckDefense)
+            UpdateGuardPose(prepareGuard);
 
-        if (!guardHoldEndsAt.HasValue && !keepGuardForAttack)
+        if (!IsHoldingGuardPose && !guardHoldEndsAt.HasValue && !keepGuardForAttack)
             stateMachine.TransitionTo(stateMachine.EnemyGroundedState);
     }
 
     /// <summary>가드 자세를 취할지 유지할지 해제할지</summary>
     private void UpdateGuardPose(bool prepareGuard = false)
     {
-        if (guardMotion == GuardMotion.GuardHit && (Time.time < guardHitPoseEndsAt || enemy.AnimationController.IsPlayingDefenseAnim))
+        if (guardMotion == GuardMotion.GuardHit && (IsHoldingGuardPose || enemy.AnimationController.IsPlayingDefenseAnim))
             return;
 
         if (enemy.Combat.HasPlannedDefense || prepareGuard)
@@ -118,7 +120,8 @@ public class EnemyGuardState : EnemyState
 
         int animationHash = isParry ? AnimHash.Parry : AnimationController.GetGuardHitAnimation(result);
         bool played = enemy.AnimationController.PlayActionInSeconds(animationHash, track: true);
-        guardHitPoseEndsAt = !isParry && played ? Time.time + GuardHitPoseDuration : 0f;
+        float poseDuration = isParry ? CombatSettings.Current.EnemyParryReactionDuration : GuardHitPoseDuration;
+        guardHitPoseEndsAt = played ? Time.time + poseDuration : 0f;
         enemy.Combat.ClearDefense();
 
         if (result.IsParryRebound)

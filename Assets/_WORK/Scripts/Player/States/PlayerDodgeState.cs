@@ -12,8 +12,7 @@ public class PlayerDodgeState : PlayerState
 
     public override void Enter()
     {
-        // 입력 방향과 무관하게 현재 바라보는 방향을 유지한 채 뒤로 빠집니다.
-        // 이 값을 0으로 고정해야 예전에 사용하던 방향 Dodge Blend Tree의 흔적도 남지 않습니다.
+        // 입력 방향과 상관없이 바라보는 방향 그대로 뒤로 회피
         player.AnimatorController.StopLocomotion();
         player.Motor.SetMoveVelocity(Vector3.zero);
         player.Motor.StopKnockback();

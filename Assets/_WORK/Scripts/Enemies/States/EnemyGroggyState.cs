@@ -9,7 +9,7 @@ public class EnemyGroggyState : EnemyState
 
     public EnemyGroggyState(Enemy enemy, EnemyStateMachine stateMachine) : base(enemy, stateMachine) { }
 
-    /// <summary>그로기 중 추가 피격은 경직 State를 덮어쓰지 않음.</summary>
+    /// <summary>그로기 중 맞아도 Hit로 전환하지 않음</summary>
     public override bool CanEnterHitState => false;
     public override bool UseRootMotion => !isHoldingGroggyPose && !isRecovering;
 

@@ -85,7 +85,7 @@ public class NPC : MonoBehaviour, IInteractable
 
         while (ElapsedTime < rotationDuration)
         {
-            float time = ElapsedTime / rotationDuration;  // 회전 속도
+            float time = ElapsedTime / rotationDuration;  // 회전 보간 비율
             transform.rotation = Quaternion.Slerp(transform.rotation, Targetrot, time);
             ElapsedTime += Time.deltaTime;
             yield return null;

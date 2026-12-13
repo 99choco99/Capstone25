@@ -20,7 +20,6 @@ MonoBehaviour:
   parryResponse: 0
   NextComboAttack: {fileID: 0}
   NextComboStartFrame: 0
-  ResistWindUpHit: 1
   animationClip: {fileID: 2746797882735882954, guid: 4cad974890c041d8be26551344041c13, type: 3}
   animationStateName: CounterAttack
   animationSpeed: 1
@@ -87,11 +86,11 @@ MonoBehaviour:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
-  maxDistance: 2.7
+  maxDistance: 2.75
   attackWeight: 65
   allowedSituations: 4
   RequireContactForCombo: 0
-  minStartDistance: 2.45
+  minStartDistance: 1
   weaponGroup: 0
   startRangeMargin: 0
   patternType: 7

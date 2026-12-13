@@ -183,7 +183,7 @@ public class TitleScreenManager : MonoBehaviour
         ContinueButton.interactable = !isStarting && hasSavedGame;
 
         bool optionsOpen = uiManager != null && uiManager.IsUIOpen(UIPanelType.Setting);
-        // 시작 중 차단은 여기서 반영하고, 메뉴 버튼은 interactable을 확인합니다.
+        // 게임 시작 중이거나 설정창, 팝업이 열려 있으면 메뉴 입력 차단
         bool menuAvailable = !isStarting && !optionsOpen && !NewGamePopupObj.activeSelf && !ErrorPopupObj.activeSelf;
 
         MenuGroup.interactable = menuAvailable;

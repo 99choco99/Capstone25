@@ -10,7 +10,7 @@ public class PlayerHitState : PlayerState
 
     public override PostureRecoveryMode PostureRecoveryMode => PostureRecoveryMode.HitReaction;
 
-    /// <summary>새 타격의 경직과 피격 모션을 시작합니다. 이미 피격 중이면 상태를 나가지 않고 다시 시작합니다.</summary>
+    /// <summary>피격 중 또 맞으면 상태 전환 없이 경직과 피격 모션 재시작</summary>
     internal void EnterOrRestart(in DamageResult result)
     {
         if (stateMachine.CurrentState != this)

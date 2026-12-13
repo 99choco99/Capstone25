@@ -18,7 +18,7 @@ MonoBehaviour:
   impactLevel: 2
   type: 0
   parryResponse: 0
-  maxDistance: 3.75
+  maxDistance: 4
   animationClip: {fileID: 7400000, guid: f45a26394c3d8d34e828e0c53d96040e, type: 2}
   animationStateName: RushAttack
   animationSpeed: 1
@@ -29,7 +29,6 @@ MonoBehaviour:
   NextComboStartFrame: 0
   RequireContactForCombo: 0
   weaponGroup: 0
-  ResistWindUpHit: 1
   playSpeed:
     serializedVersion: 2
     m_Curve:
@@ -91,7 +90,7 @@ MonoBehaviour:
     m_PostInfinity: 2
     m_RotationOrder: 4
   patternType: 3
-  minStartDistance: 3.375
+  minStartDistance: 1
   startRangeMargin: 0
   attackWeight: 48
   allowedSituations: 7

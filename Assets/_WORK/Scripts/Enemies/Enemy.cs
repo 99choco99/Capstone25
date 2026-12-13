@@ -23,7 +23,7 @@ public class Enemy : MonoBehaviour
 
     public EnemyStateMachine StateMachine { get; private set; }
 
-    /// <summary>체력 소진·체간 붕괴로 새 인살 기회가 열린 적을 전달합니다.</summary>
+    /// <summary>체력 소진이나 체간 붕괴로 인살이 가능해진 적 전달</summary>
     public static event Action<Enemy> OnDeathblowReady;
 
     private bool wasEngaged;
@@ -104,7 +104,7 @@ public class Enemy : MonoBehaviour
             ReturnToSpawn();
     }
 
-    /// <summary>대상 기억이 끝나면 귀환 상태로 전환합니다. 피격·그로기·인살은 중단하지 않습니다.</summary>
+    /// <summary>플레이어를 놓치고 기억 시간이 지나면 귀환. 피격·그로기·인살 중에는 보류</summary>
     private void ReturnToSpawn()
     {
         if (!CanAct || StateMachine.CurrentState == null || StateMachine.CurrentState is EnemyHitState)

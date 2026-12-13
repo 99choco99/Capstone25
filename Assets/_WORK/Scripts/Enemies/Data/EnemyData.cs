@@ -74,7 +74,7 @@ public class EnemyData : ScriptableObject
     [Tooltip("달리기 모션만 재생하는 기준 속도 (m/s)")]
     [Min(0.02f)] public float locomotionRunSpeed = 3.75f;
 
-    /// <summary>일반 교전의 첫 공격 중 가장 긴 시작 거리를 1m 단위로 올립니다. 대치는 근접 압박 범위 밖에서 시작합니다.</summary>
+    /// <summary>일반 패턴의 최대 시작 거리를 1m 단위로 올림. 대치 거리는 근접 압박 거리보다 크게</summary>
     public float GetObservationGap()
     {
         float longestStartDistance = 0f;

@@ -42,7 +42,7 @@ public class PlayerStateMachine
 
     internal void EnterAttack(PlayerAttackData attack, Enemy parriedEnemy = null) => PlayerAttackState.EnterAttack(attack, parriedEnemy);
 
-    /// <summary>실행용으로 방금 판정한 계획을 같은 호출에서 인살 상태에 전달합니다.</summary>
+    /// <summary>인살 계획 전달 및 인살 상태로 전환</summary>
     internal void EnterDeathblow(in DeathblowPlan plan) => PlayerExecuteState.EnterWith(plan);
 
     public void Update() => CurrentState?.Update();

@@ -20,7 +20,6 @@ MonoBehaviour:
   parryResponse: 1
   NextComboAttack: {fileID: 11400000, guid: abb43df039396994ed9163397991cdce, type: 2}
   NextComboStartFrame: 47
-  ResistWindUpHit: 1
   animationClip: {fileID: 7139934645174251864, guid: ddf585c7073d4698854feb8a16e02723, type: 3}
   animationStateName: ComboFollow
   animationSpeed: 1
@@ -87,11 +86,11 @@ MonoBehaviour:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
-  maxDistance: 2.175
+  maxDistance: 2.25
   attackWeight: 0
   allowedSituations: 0
   RequireContactForCombo: 1
-  minStartDistance: 2.15
+  minStartDistance: 1
   weaponGroup: 0
   startRangeMargin: 0
   hitWindows:

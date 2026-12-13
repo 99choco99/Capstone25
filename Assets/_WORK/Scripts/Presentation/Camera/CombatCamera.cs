@@ -147,7 +147,7 @@ public class CombatCamera : MonoBehaviour
 
     //================================ 사용자 카메라 조작 입력 여부 ====================================
 
-    /// <summary>UI 입력 차단도 카메라의 입력 제어와 같은 곳에서 처리합니다.</summary>
+    /// <summary>UI가 열리면 카메라 조작 차단</summary>
     private void HandleCursorState(bool isUIOpen)
     {
         inputController.enabled = !isUIOpen;

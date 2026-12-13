@@ -40,7 +40,7 @@ public class PlayerGuardState : PlayerState
 
     public override void Enter()
     {
-        // 패링당한 뒤 행동이 풀리면 남은 반동 모션 대신 검을 든다. 다른 전투 모션은 기존처럼 유지한다.
+        // 가드 진입 시 패링 반동 모션만 끊고 나머지 전투 모션은 유지
         bool keepCombatAnim = player.AnimatorController.IsPlayingCombatAnim
             && player.AnimatorController.TrackedAnimationHash != AnimHash.AttackRebound;
         guardMotion = keepCombatAnim ? GuardMotion.KeepCombatAnim : GuardMotion.Hold;

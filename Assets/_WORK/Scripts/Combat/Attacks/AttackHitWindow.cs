@@ -17,14 +17,10 @@ public sealed class AttackHitWindow
     [InspectorName("판정 종료 프레임"), Min(0f)] public float endFrame;
     [InspectorName("타격 피해 배율"), Min(0f)] public float damageMultiplier = 1f;
 
-    /// <summary>
-    /// 유효한 판정인지?
-    /// </summary>
+    /// <summary>유효한 판정인지?</summary>
     public bool IsValid => startFrame >= 0f && endFrame > startFrame && !float.IsInfinity(endFrame);
 
-    /// <summary>
-    /// 이 프레임에 이 손의 검이 타격 구간 안에 있나?
-    /// </summary>
+    /// <summary>이 프레임에 이 손의 검이 타격 구간 안에 있나?</summary>
     public bool Includes(float frame, WeaponSlot slot) =>
         IsValid && (weapon == WeaponSlot.Any || weapon == slot) && frame >= startFrame && frame < endFrame;
 
