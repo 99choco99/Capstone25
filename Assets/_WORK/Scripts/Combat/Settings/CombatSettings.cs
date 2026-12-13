@@ -61,13 +61,10 @@ public sealed class CombatSettings : ScriptableObject
     [Header("플레이어 강공격 그로기 (반응 모션 종료 후 복귀)")]
     [InspectorName("회피 입력 복귀 허용 (초)"), Min(0f)] public float PlayerKnockdownDodgeDelay = 0.6f;
     [InspectorName("자동 복귀 대기 (초)"), Min(0f)] public float PlayerKnockdownRecoveryDelay = 1f;
-    [Tooltip("복귀 동작을 시작한 뒤 다시 행동할 수 있기까지의 시간.")]
     [InspectorName("복귀 시작 후 행동 대기 (초)"), Min(0f)] public float PlayerKnockdownRecoveryDuration = 0.65f;
-    [Tooltip("회피 입력으로 복귀할 때 대기 시간만 이 배율로 나눕니다.")]
     [InspectorName("회피 입력 복귀 시간 단축 배율"), Min(1f)] public float PlayerKnockdownEarlyRecoveryMultiplier = 1.25f;
 
     [Header("적 이동·후속타 거리와 뒷점프")]
-    [Tooltip("적의 후속타·이동 거리 판정에 쓰는 공통 여유 거리(m)")]
     [InspectorName("공통 거리 여유"), Min(0f)] public float EnemyDistanceMargin = 0.2f;
     [InspectorName("적 뒷점프 재사용 대기 (초)"), Min(0f)] public float EnemyBackstepCooldown = 8f;
 
@@ -76,11 +73,10 @@ public sealed class CombatSettings : ScriptableObject
     [Min(0f)] public float EnemyDefenseDecisionInterval = 0.1f;
     [InspectorName("연속 가드 기억 시간 (초)"), Min(0f)] public float EnemyGuardChainMemoryDuration = 1f;
 
-    /// <summary>적이 패링으로 반격을 예약한 뒤, 반격을 고르기까지 기다리는 시간.</summary>
+    /// <summary>패링 모션이 시작된 뒤 적이 가드 상태에 머무르는 최소 시간.</summary>
     [Header("적이 패링한 뒤 반격 (초)")]
-    [Min(0f)] public float EnemyParryReactionDuration = 0.13333334f;
-    [Tooltip("적의 반격 첫 타가 플레이어의 방어 복귀 뒤에 닿도록 더하는 시간.")]
-    [InspectorName("반격 첫 타 여유"), Min(0f)] public float CounterDefenseMargin = 0.1f;
+    [Min(0f)] public float EnemyParryReactionDuration = 0.16f;
+    [InspectorName("반격 시작 여유"), Min(0f)] public float CounterDefenseMargin = 0.05f;
 
     [Header("패링당한 공격자의 복귀")]
     [InspectorName("플레이어가 패링당한 후 행동 대기"), Min(0f)] public float PlayerParriedRecoveryDuration = 0.4f;

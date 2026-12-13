@@ -16,11 +16,7 @@ public class EnemyAnimationEventHandler : MonoBehaviour
         anim = GetComponent<Animator>();
     }
 
-    private void OnEnable()
-    {
-        if (anim.updateMode == AnimatorUpdateMode.Fixed)
-            StartCoroutine(CheckAfterFixedAnimation());
-    }
+    private void OnEnable() => StartCoroutine(CheckAfterFixedAnimation());
 
     private void OnDisable()
     {
@@ -42,27 +38,17 @@ public class EnemyAnimationEventHandler : MonoBehaviour
         evaluatedAttack = currentState as EnemyAttackState;
     }
 
-    private void LateUpdate()
-    {
-        if (anim.updateMode != AnimatorUpdateMode.Fixed)
-            CheckEvaluatedAttack();
-    }
-
     private IEnumerator CheckAfterFixedAnimation()
     {
         WaitForFixedUpdate endOfTick = new WaitForFixedUpdate();
         while (true)
         {
             yield return endOfTick;
-            CheckEvaluatedAttack();
-        }
-    }
 
-    private void CheckEvaluatedAttack()
-    {
-        EnemyAttackState attack = evaluatedAttack;
-        evaluatedAttack = null;
-        if (attack != null && enemy.StateMachine.CurrentState == attack)
-            attack.UpdateAnimation();
+            EnemyAttackState attack = evaluatedAttack;
+            evaluatedAttack = null;
+            if (attack != null && enemy.StateMachine.CurrentState == attack)
+                attack.UpdateAnimation();
+        }
     }
 }

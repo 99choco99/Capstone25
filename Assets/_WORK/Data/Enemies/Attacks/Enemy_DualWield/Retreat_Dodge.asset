@@ -19,7 +19,6 @@ MonoBehaviour:
   parryResponse: 1
   NextComboAttack: {fileID: 0}
   NextComboStartFrame: 38
-  ResistWindUpHit: 0
   animationClip: {fileID: 7400000, guid: ded2014e1dfaa8d41b3951b12781e0c5, type: 2}
   animationStateName: Retreat
   animationSpeed: 1
@@ -82,7 +81,6 @@ MonoBehaviour:
   allowedSituations: 7
   RequireContactForCombo: 0
   minStartDistance: 0.65
-  preferredStartDistance: 0.9
   startRangeMargin: 0.1
   retreatMotionDistance: 1.342
   patternType: 6

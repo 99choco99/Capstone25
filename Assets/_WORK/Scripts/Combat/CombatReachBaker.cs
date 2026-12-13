@@ -53,9 +53,7 @@ public sealed class CombatReachBaker : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 공격자 준비
-    /// </summary>
+    /// <summary>공격자 준비</summary>
     private static async Awaitable PrepareAttacker(Component attacker)
     {
         attacker.gameObject.SetActive(true);
@@ -74,9 +72,7 @@ public sealed class CombatReachBaker : MonoBehaviour
         animator.Update(0f);
     }
 
-    /// <summary>
-    /// 애니메이션의 공격 궤적을 Sweep로 저장 
-    /// </summary>
+    /// <summary>애니메이션의 공격 궤적을 Sweep로 저장</summary>
     private static async Awaitable<List<Sweep>> RecordAttack(Component attacker, AttackData attack)
     {
         List<Sweep> sweeps = new();
@@ -149,9 +145,7 @@ public sealed class CombatReachBaker : MonoBehaviour
         public float radius;
     }
 
-    /// <summary>
-    /// 콜라이더 정보 가져오기
-    /// </summary>
+    /// <summary>콜라이더 정보 가져오기</summary>
     private void PrepareTestBody(bool isPlayerAttack, CharacterController playerBody)
     {
         CapsuleCollider enemyBody = enemyTemplate.GetComponent<CapsuleCollider>();
@@ -162,9 +156,7 @@ public sealed class CombatReachBaker : MonoBehaviour
         Physics.SyncTransforms(); //Transform 위치나 회전값 변경 사항을 물리 엔진에 즉시 강제로 반영하는 함수
     }
 
-    /// <summary>
-    /// 정지한 수비자에 대해 검사할 최대 거리를 반환
-    /// </summary>
+    /// <summary>정지한 수비자에 대해 검사할 최대 거리를 반환</summary>
     private float GetMaxSearchDistance(List<Sweep> sweeps)
     {
         float maxDistance = 0f;
@@ -173,7 +165,7 @@ public sealed class CombatReachBaker : MonoBehaviour
         return maxDistance + testBody.radius;
     }
 
-    // 칼 궤적과 수비자 몸통 캡슐이 겹치는지 검사합니다.
+    // 칼 궤적과 수비자 몸통 캡슐이 겹치는지 검사
     private bool HitsAtDistance(List<Sweep> sweeps, float testDistance)
     {
         int testBodyMask = 1 << testBody.gameObject.layer;

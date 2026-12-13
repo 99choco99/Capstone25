@@ -18,7 +18,7 @@ MonoBehaviour:
   impactLevel: 2
   type: 0
   parryResponse: 0
-  maxDistance: 2.3
+  maxDistance: 2.25
   animationClip: {fileID: 7400000, guid: b6b65ae779071b84dbb11aa7e76d9abd, type: 2}
   animationStateName: ShortComboOpening
   animationSpeed: 1
@@ -29,7 +29,6 @@ MonoBehaviour:
   NextComboStartFrame: 28
   RequireContactForCombo: 1
   weaponGroup: 0
-  ResistWindUpHit: 1
   playSpeed:
     serializedVersion: 2
     m_Curve:
@@ -91,7 +90,7 @@ MonoBehaviour:
     m_PostInfinity: 2
     m_RotationOrder: 4
   patternType: 2
-  minStartDistance: 2.275
+  minStartDistance: 1
   startRangeMargin: 0
   attackWeight: 55
   allowedSituations: 7

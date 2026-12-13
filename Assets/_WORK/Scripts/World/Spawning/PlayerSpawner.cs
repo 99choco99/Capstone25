@@ -50,7 +50,7 @@ public class PlayerSpawner
         {
             return Player.Instance;
         }
-        // 데이터가 없으면 초기화할 수 없으므로 생성하기 전에 호출 오류를 알립니다.
+        // 플레이어 생성 전 초기화 데이터 확인
         if (playerData == null)
             throw new ArgumentNullException(nameof(playerData));
         if (spawnPoint == null)

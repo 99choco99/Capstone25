@@ -1,12 +1,12 @@
 using UnityEngine;
 
-/// <summary>체간 붕괴와 별개인 강공격 그로기. 같은 모션을 쓰며 기존 행동 복귀 대기를 유지합니다.</summary>
+/// <summary>강공격에 직접 맞았을 때 그로기 상태. 체간 붕괴와 별개</summary>
 public sealed class PlayerKnockdownState : PlayerState
 {
     private float phaseTimer;
     private bool isRecovering;
     private bool ownsInvincibility;
-    // 기존 기상 클립(0.65초, 빠른 복귀는 1.25배)의 행동 대기를 보존합니다.
+    // 회복 시작 후 다시 행동할 수 있을 때까지 걸리는 시간
     private float recoveryDuration;
 
     public PlayerKnockdownState(Player player, PlayerStateMachine stateMachine) : base(player, stateMachine) { }
@@ -28,7 +28,7 @@ public sealed class PlayerKnockdownState : PlayerState
             return;
         }
 
-        // 그로기 중 후속 강공격은 자세를 재시작하지 않고 위험 구간만 연장합니다.
+        // 그로기 중 강공격을 또 맞으면 모션은 그대로 두고 회복 대기 시간만 초기화
         phaseTimer = 0f;
     }
 
@@ -80,7 +80,7 @@ public sealed class PlayerKnockdownState : PlayerState
         if (dodge)
             recoveryDuration /= settings.PlayerKnockdownEarlyRecoveryMultiplier;
         player.Motor.StopKnockback();
-        // 그로기 자세를 유지합니다. 누운 자세의 기상 모션은 재생하지 않습니다.
+        // 기상 모션 없이 그로기 자세로 복귀 대기
         if (dodge && settings.PlayerDodgeInvincibleDuration > 0f)
         {
             player.Stats.IsInvincible = true;

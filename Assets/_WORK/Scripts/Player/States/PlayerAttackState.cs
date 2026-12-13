@@ -137,9 +137,7 @@ public class PlayerAttackState : PlayerState
     }
     
 
-    /// <summary>
-    /// 공격 끊는 입력 읽는 함수
-    /// </summary>
+    /// <summary>공격 끊는 입력 읽는 함수</summary>
     private ActionCommand ReadAttackCancelInput()
     {
         if (phase != AttackPhase.WindUp || player.Combat.IsAttackCommitted)
@@ -214,9 +212,7 @@ public class PlayerAttackState : PlayerState
 
     //============================ 이동 보정 및 반동 공격 ==============================
 
-    /// <summary>
-    /// 반동 공격 시작
-    /// </summary>
+    /// <summary>반동 공격 시작</summary>
     internal void EnterAttack(PlayerAttackData attack, Enemy parriedEnemy)
     {
         nextAttack = attack;
@@ -235,9 +231,7 @@ public class PlayerAttackState : PlayerState
             counterTarget = parriedEnemy;
     }
 
-    /// <summary>
-    /// 반동 공격 사거리 보정
-    /// </summary>
+    /// <summary>반동 공격 사거리 보정</summary>
     internal void AssistCounterReach(ref Vector3 motion)
     {
         if (counterTarget == null)

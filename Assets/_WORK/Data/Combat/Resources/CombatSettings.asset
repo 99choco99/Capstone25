@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7b155d8a064244b6aef8c8880bd10264, type: 3}
   m_Name: CombatSettings
   m_EditorClassIdentifier: 
-  EnemyParryReactionDuration: 0.13333334
+  EnemyParryReactionDuration: 0.16
   EnemyDefenseDecisionInterval: 0.1
   EnemyBackstepCooldown: 8
   EnemyDistanceMargin: 0.2
@@ -60,7 +60,7 @@ MonoBehaviour:
   PlayerGuardRecoveryDuration: 0.5
   PlayerParryRecoveryDuration: 0.2
   PlayerParriedRecoveryDuration: 0.4
-  CounterDefenseMargin: 0.1
+  CounterDefenseMargin: 0.05
   EnemyReboundExitProgress: 0.6
   PlayerInputBufferTime: 0.25
   ParryWindow: 0.2

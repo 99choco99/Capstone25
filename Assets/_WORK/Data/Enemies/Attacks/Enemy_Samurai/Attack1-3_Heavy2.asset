@@ -20,7 +20,6 @@ MonoBehaviour:
   parryResponse: 0
   NextComboAttack: {fileID: 0}
   NextComboStartFrame: 0
-  ResistWindUpHit: 1
   animationClip: {fileID: 7400000, guid: f45e78eaebc03c748b54c357ff454a61, type: 2}
   animationStateName: PerilousFinish
   animationSpeed: 1
@@ -92,9 +91,9 @@ MonoBehaviour:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
-  maxDistance: 3.75
+  maxDistance: 3.5
   patternType: 1
   attackWeight: 25
   allowedSituations: 3
   startRangeMargin: 0
-  minStartDistance: 3.075
+  minStartDistance: 1

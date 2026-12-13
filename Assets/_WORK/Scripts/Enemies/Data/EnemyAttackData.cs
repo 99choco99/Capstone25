@@ -34,11 +34,7 @@ public class EnemyAttackData : AttackData
 
     [Header("AI 공격 시작 거리 (m)")]
     [InspectorName("공격 시작 최소 거리"), SerializeField, Min(0f)] private float minStartDistance;
-    private float preferredStartDistance;
     [InspectorName("공격 시작 거리 여유"), SerializeField, Min(0f)] private float startRangeMargin;
-
-    [Header("공격 준비 중 경직 저항")]
-    public bool ResistWindUpHit;
 
     [Header("재생 속도 곡선")]
     public AnimationCurve playSpeed = AnimationCurve.Linear(0f, 1f, 1f, 1f);
@@ -99,9 +95,8 @@ public class EnemyAttackData : AttackData
     public EnemyAttackPatternType PatternType => patternType;
     public float MinDistance => HasHitWindow ? minStartDistance : Mathf.Max(0f, minStartDistance - startRangeMargin);
     public float StartMaxDistance => HasHitWindow ? defaultStartDistance : MaxDistance + startRangeMargin;
-    public float defaultStartDistance => !HasHitWindow && preferredStartDistance > 0f
-        ? Mathf.Clamp(preferredStartDistance, minStartDistance, MaxDistance)
-        : (float)Math.Round((minStartDistance + MaxDistance) * 0.5f, 4);
+    public float InitiativeDistance => HasHitWindow ? Mathf.Lerp(minStartDistance, MaxDistance, 0.75f) : StartMaxDistance;
+    public float defaultStartDistance => (minStartDistance + MaxDistance) * 0.5f;
     public int WeaponGroup => weaponGroup;
     public float RetreatMotionDistance => retreatMotionDistance;
     public bool IsRetreat => patternType == EnemyAttackPatternType.Retreat;
@@ -112,17 +107,6 @@ public class EnemyAttackData : AttackData
 
     public float GetPlaySpeed(float normalizedTime) => ApplySpeedMultiplier(playSpeed.Evaluate(Mathf.Clamp01(normalizedTime)));
 
-    public float GetStartupTime()
-    {
-        float firstHitFrame = ActiveStartFrame;
-        float slowestSpeed = float.PositiveInfinity;
-        for (int i = 0; i <= 8; i++)
-        {
-            float normalizedTime = firstHitFrame * i / (8f * Mathf.Max(1f, totalFrames));
-            slowestSpeed = Mathf.Min(slowestSpeed, GetPlaySpeed(normalizedTime));
-        }
-        return firstHitFrame / (FrameRate * slowestSpeed);
-    }
-
-    public bool IsInStartRange(float gap) => gap >= MinDistance && gap <= StartMaxDistance;
+    public bool IsInStartRange(float gap, bool isInitiative = false) =>
+        gap >= MinDistance && gap <= (isInitiative ? InitiativeDistance : StartMaxDistance);
 }

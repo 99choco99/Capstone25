@@ -12,7 +12,7 @@ public abstract class UIBase : MonoBehaviour
     /// <summary>플레이어가 생성될 때 참조와 이벤트 연결</summary>
     public virtual void BindPlayer(Player player) { }
 
-    /// <summary>사용자의 닫기 요청을 처리합니다. 실행 취소가 필요한 UI는 재정의합니다.</summary>
+    /// <summary>UI 닫기 요청 처리. 실행 취소가 필요한 경우 재정의</summary>
     public virtual void RequestClose()
     {
         UIPanelManager.Instance.CloseUI(panelType);

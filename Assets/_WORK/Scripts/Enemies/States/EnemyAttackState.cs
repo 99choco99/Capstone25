@@ -5,10 +5,10 @@ using SoundEffectManager;
 public class EnemyAttackState : EnemyState
 {
     private EnemyAttackData nextAttack;
+    private bool isCounterOpening;
     private bool hasAttackContact;
     private AttackPhase phase;
     private float prevFrame;
-    private bool completed;
     private Vector3 attackForward;
     private float remainingAssistDistance;
 
@@ -22,23 +22,23 @@ public class EnemyAttackState : EnemyState
     internal float TargetGap => nextAttack != null && nextAttack.HasHitWindow ? nextAttack.defaultStartDistance : 0f;
 
     public override bool CanEnterHitState => IsRebounding
-        || (phase == AttackPhase.Recovery && nextAttack == null)
-        || (phase == AttackPhase.WindUp && !enemy.AIController.IsCounterAttack && !Attack.ResistWindUpHit);
+        || phase == AttackPhase.Recovery
+        || (phase == AttackPhase.WindUp && !isCounterOpening && Attack.Type != AttackType.Special);
 
     public EnemyAttackState(Enemy enemy, EnemyStateMachine stateMachine) : base(enemy, stateMachine) { }
 
     //============ 공격 진입과 준비 ============
 
-    internal void EnterAttack(EnemyAttackData attack)
+    internal void EnterAttack(EnemyAttackData attack, bool isCounter = false)
     {
         nextAttack = attack;
+        isCounterOpening = isCounter;
         stateMachine.TransitionTo(this);
     }
 
     public override void Enter()
     {
         enemy.Motor.Stop();
-        completed = false;
         EnemyAttackData attack = nextAttack;
 
         if (attack == null)
@@ -84,7 +84,8 @@ public class EnemyAttackState : EnemyState
             enemy.Motor.PrepareRetreat(attack.RetreatMotionDistance);
 
         ResetAttackContact();
-        enemy.AIController.AttackStart(attack, startsPattern);
+        if (startsPattern)
+            enemy.AIController.AttackStart(attack);
 
         if (attack.Type == AttackType.Special && SoundManager.Instance != null)
             SoundManager.Instance.Play(SfxKeys.SpecialAttackWarning, enemy.transform.position);
@@ -153,6 +154,7 @@ public class EnemyAttackState : EnemyState
         if (phase == AttackPhase.Active && currentFrame >= Attack.RecoveryStartFrame)
         {
             phase = AttackPhase.Recovery;
+            enemy.AIController.RecordSwingEnd();
             enemy.Combat.CloseAttackHitWindow(true);
         }
 
@@ -175,6 +177,7 @@ public class EnemyAttackState : EnemyState
             return false;
         }
 
+        isCounterOpening = false;
         ReadyAttack(comboAttack, false);
         return true;
     }
@@ -213,6 +216,7 @@ public class EnemyAttackState : EnemyState
     {
         nextAttack = null;
         phase = AttackPhase.Rebound;
+        enemy.AIController.RecordSwingEnd();
 
         enemy.Combat.CloseAttackHitWindow();
         enemy.Motor.Stop();
@@ -238,7 +242,7 @@ public class EnemyAttackState : EnemyState
 
     private void CompleteAttack()
     {
-        completed = true;
+        enemy.AIController.FinishAttack();
         stateMachine.TransitionTo(stateMachine.EnemyGroundedState);
     }
 
@@ -246,7 +250,6 @@ public class EnemyAttackState : EnemyState
     {
         enemy.AnimationController.Animator.speed = 1f;
         ResetAttackContact();
-        enemy.AIController.FinishAttack(completed);
         enemy.Combat.CancelAttack();
         nextAttack = null;
         phase = AttackPhase.WindUp;

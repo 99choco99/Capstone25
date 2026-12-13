@@ -47,9 +47,7 @@ public class PlayerCombat : MonoBehaviour, IWeaponOwner, IDefender
         CurrentWeapon.ResetHitPoints();
     }
 
-    /// <summary>
-    /// 공격 확정. 검 판정이 열릴 시간을 적에게 알려줌
-    /// </summary>
+    /// <summary>공격 확정. 검 판정이 열릴 시간을 적에게 알려줌</summary>
     public void CommitAttack(float currentFrame)
     {
         PlayerAttackData attack = CurrentAttack;

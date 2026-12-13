@@ -11,7 +11,7 @@ public abstract class PlayerState : State
         this.stateMachine = stateMachine;
     }
 
-    /// <summary>Heavy의 직접 피격은 다운, 나머지는 일반 피격으로 처리합니다.</summary>
+    /// <summary>강공격에 직접 맞으면 다운, 나머지는 일반 피격</summary>
     public virtual void ReactToDamage(DamageResult result)
     {
         if (result.DefenseType == DefenseType.None && result.Request.IsHeavyAttack)

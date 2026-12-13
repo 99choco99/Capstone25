@@ -82,7 +82,7 @@ public class AttackData : ScriptableObject
     public float AnimationSpeed => ApplySpeedMultiplier(1f);
     protected float ApplySpeedMultiplier(float multiplier) => Mathf.Max(MinAnimationSpeed, animationSpeed * multiplier);
 
-    /// <summary>60fps 기준 클립에 재생 속도를 적용한 초당 진행 프레임 수. 게임 FPS와는 별개입니다.</summary>
+    /// <summary>재생 속도를 반영한 초당 모션 프레임 수 (60fps 기준, 게임 FPS와 별개)</summary>
     public float FramesPerSecond => FrameRate * AnimationSpeed;
 
     [Header("공격 모션과 타격 구간 (프레임)")]
@@ -98,6 +98,6 @@ public class AttackData : ScriptableObject
     public virtual float ActiveStartFrame => activeStartFrame;
     public virtual float RecoveryStartFrame => recoveryStartFrame;
 
-    /// <summary>플레이어 공격은 항상 타격창이 있고, 적은 등록된 타격 구간이 있을 때만 판정합니다.</summary>
+    /// <summary>타격 구간이 있는지? 플레이어는 항상 있고 적은 등록된 구간만 사용</summary>
     public virtual bool HasHitWindow => true;
 }
