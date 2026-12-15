@@ -16,13 +16,6 @@ public enum ImpactLevel
     Heavy = 3
 }
 
-/// <summary>공격이 패링됐을 때 공격 애니메이션을 어떻게 이어갈지 결정</summary>
-public enum ParryResponse
-{
-    Rebound,
-    Continue
-}
-
 public enum AttackPhase
 {
     WindUp,
@@ -59,9 +52,7 @@ public class AttackData : ScriptableObject
     public AttackType Type => type;
     public bool CanGuard => Type == AttackType.Normal;
 
-    [Tooltip("일반 타격에만 적용합니다. 강공격은 패링당해도 모션을 끝까지 재생하고, 위협공격은 패링할 수 없습니다.")]
-    [SerializeField] private ParryResponse parryResponse = ParryResponse.Rebound;
-    public bool CanRebound => CanGuard && ImpactLevel != ImpactLevel.Heavy && parryResponse == ParryResponse.Rebound;
+    public virtual bool CanRebound => CanGuard && ImpactLevel != ImpactLevel.Heavy;
 
     [Tooltip("패링당한 공격자에게 쌓이는 기본 체간 피해입니다. 공격자의 레벨 보정 대신 패링한 플레이어의 공격력 배율을 적용합니다.")]
     [Min(0f)] public float ReflectedPostureDamage;

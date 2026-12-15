@@ -43,7 +43,7 @@ public sealed class CombatSettings : ScriptableObject
     [Min(0f)] public float PlayerInputBufferTime = 0.25f;
 
     [Header("플레이어 가드 입력과 패링 판정 (초)")]
-    [InspectorName("기본 패링 시간"), Min(0f)] public float ParryWindow = 0.2f;
+    [InspectorName("기본 패링 시간"), Min(0f)] public float ParryWindow = 0.15f;
     [InspectorName("반복 방어 재입력 허용 시작"), Min(0f)] public float GuardRepeatInputStartTime = 0.2f;
     [InspectorName("반복 방어 효과 유지 시간"), Min(0f)] public float GuardRepeatEffectDuration = 0.6f;
     [InspectorName("가드 입력 직후 제자리 유지 시간"), Min(0f)] public float GuardInputLockTime = 0.12f;

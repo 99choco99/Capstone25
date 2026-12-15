@@ -1,12 +1,22 @@
-# 25Capstone | 1인 개발 3D 검술 액션
+# 검흔 | 3인칭 검술 액션 (25Capstone)
 
-적의 검을 튕겨 되치고, 적의 자세가 무너지면 인살로 마무리하는 게임입니다.
+**검흔**은 적의 연격을 막고 마지막 검을 쳐내 반격하는 3인칭 액션 게임입니다. 관리자의 도전을 수락하고 일반 적 8명과 보스 1명을 쓰러뜨린 뒤 돌아와 보상을 받습니다.
 
 ![검이 방패에 부딪힌 뒤 이어지는 근접 공방](docs/media/guard-exchange.gif)
 
-[개발 과정과 실험 결과 보기](https://app.notion.com/p/430b607c6aa381918b2afedffa53ce5f)
+검을 쳐내면 먼저 공격할 틈이 생기지만, 상대도 다시 막거나 받아칠 수 있습니다. 공격을 주고받으며 상대의 **체간** 게이지를 채우면 자세가 무너집니다. 이때 **인살**로 마무리할 수 있습니다.
+
+**대표 구현** · [적 AI의 반격 선택](Assets/_WORK/Scripts/Enemies/AI/EnemyAIController.cs#L166-L191) · [빠른 검의 궤적 판정](Assets/_WORK/Scripts/Combat/Weapons/Weapon.cs#L136-L207) · [개발 과정과 실험 결과](https://app.notion.com/p/430b607c6aa381918b2afedffa53ce5f)
+
+**1인 개발** · 2025.02–11 웹 RPG 개발 · 2026.08–12 PC 버전 전투·AI·카메라 재설계
 
 **Unity 6.3 LTS · C# · Windows PC.** 공격 판정과 체간 처리, 적의 행동 선택, 사거리 측정 도구, 인살 진행과 카메라 제어를 직접 구현했습니다. 캐릭터 모션에는 외부 애니메이션 에셋을, 카메라와 인살 연출에는 Cinemachine과 Timeline을 사용했습니다.
+
+## 연격이 끝나야 반격할 틈이 생기도록
+
+적의 첫 검을 쳐내기만 해도 연격 전체가 끊기면 다음 공격을 살필 필요가 없었습니다. 그래서 [후속타가 남은 적](Assets/_WORK/Scripts/Enemies/Data/EnemyAttackData.cs#L61)은 패링을 당해도 연격을 이어 가게 했습니다. 가드 가능한 일반 공격 중 후속타가 없는 공격만 반동으로 끊깁니다. [강공격과 위협 공격](Assets/_WORK/Scripts/Combat/Attacks/AttackData.cs#L53-L55)은 이 대상에서 제외합니다.
+
+플레이어의 [기본 패링 시간](Assets/_WORK/Scripts/Combat/Settings/CombatSettings.cs#L46)은 0.15초입니다. 적은 [직전 공격이 닿아 이어지는 연격](Assets/_WORK/Scripts/Enemies/States/EnemyAttackState.cs#L24-L26) 중에는 경직에 저항하고, [뒤로 2m 이상 물러날 여유가 있을 때](Assets/_WORK/Scripts/Enemies/AI/EnemyAIController.cs#L323-L325)만 뒤점프를 고려합니다.
 
 ## 대표 문제 해결
 
@@ -21,7 +31,7 @@
 
 **직접 사거리 재기:** [측정 씬](Assets/_WORK/Scenes/CombatReachTest.unity)에서 공격 데이터와 적을 고르고 Play를 누릅니다. 결과는 콘솔에 출력되며 공격 데이터는 바뀌지 않습니다. Play 중에는 **사거리 측정** 버튼으로 다시 잴 수 있습니다.
 
-**적의 공격 시작 거리:** 일반 선제공격은 [최소·최대 명중 거리 사이의 75% 지점](Assets/_WORK/Scripts/Enemies/Data/EnemyAttackData.cs#L96-L111)까지, [가드 직후와 패링 반격](Assets/_WORK/Scripts/Enemies/AI/EnemyAIController.cs#L225-L245)은 중간값까지 후보에 넣습니다. 예를 들어 1.75~3.75m에서 닿는 창 베기는 먼저 공격할 때 3.25m, 방어 후에는 2.75m가 상한입니다.
+**적의 공격 시작 거리:** 일반 선제공격은 [최소·최대 명중 거리 사이의 75% 지점](Assets/_WORK/Scripts/Enemies/Data/EnemyAttackData.cs#L97-L112)까지, [가드 직후와 패링 반격](Assets/_WORK/Scripts/Enemies/AI/EnemyAIController.cs#L225-L245)은 중간값까지 후보에 넣습니다. 예를 들어 1.75~3.75m에서 닿는 창 베기는 먼저 공격할 때 3.25m, 방어 후에는 2.75m가 상한입니다.
 
 ## 대화·퀘스트 그래프 적용 사례
 

@@ -18,14 +18,12 @@ public class EnemyAttackDataEditor : Editor
         bool hasHitWindows = attacks.Any(attack => attack.HasHitWindow);
         // 여러 공격을 함께 편집할 때도 선택한 공격 모두에 적용되는 설정만 보여준다.
         bool canParry = attacks.All(attack => attack.HasHitWindow && attack.CanGuard);
-        bool canSetParryResponse = canParry && attacks.All(attack => attack.ImpactLevel != ImpactLevel.Heavy);
         bool canSetGuardDistance = canParry && attacks.All(attack => attack.ImpactLevel == ImpactLevel.Heavy);
         bool enterChildren = true;
         while (property.NextVisible(enterChildren))
         {
             enterChildren = false;
             if (property.name == nameof(AttackData.ReflectedPostureDamage) && !canParry
-                || property.name == "parryResponse" && !canSetParryResponse
                 || property.name == "heavyGuardKnockbackDistance" && !canSetGuardDistance
                 || hasHitWindows && property.name == "startRangeMargin")
                 continue;
