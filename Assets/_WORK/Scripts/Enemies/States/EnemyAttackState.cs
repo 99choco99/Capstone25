@@ -5,7 +5,7 @@ using SoundEffectManager;
 public class EnemyAttackState : EnemyState
 {
     private EnemyAttackData nextAttack;
-    private bool isCounterOpening;
+    private bool resistsWindUpHit;
     private bool hasAttackContact;
     private AttackPhase phase;
     private float prevFrame;
@@ -22,8 +22,8 @@ public class EnemyAttackState : EnemyState
     internal float TargetGap => nextAttack != null && nextAttack.HasHitWindow ? nextAttack.defaultStartDistance : 0f;
 
     public override bool CanEnterHitState => IsRebounding
-        || phase == AttackPhase.Recovery
-        || (phase == AttackPhase.WindUp && !isCounterOpening && Attack.Type != AttackType.Special);
+        || (phase == AttackPhase.Recovery && (!hasAttackContact || nextAttack == null))
+        || (phase == AttackPhase.WindUp && !resistsWindUpHit && Attack.Type != AttackType.Special);
 
     public EnemyAttackState(Enemy enemy, EnemyStateMachine stateMachine) : base(enemy, stateMachine) { }
 
@@ -32,7 +32,7 @@ public class EnemyAttackState : EnemyState
     internal void EnterAttack(EnemyAttackData attack, bool isCounter = false)
     {
         nextAttack = attack;
-        isCounterOpening = isCounter;
+        resistsWindUpHit = isCounter;
         stateMachine.TransitionTo(this);
     }
 
@@ -177,7 +177,7 @@ public class EnemyAttackState : EnemyState
             return false;
         }
 
-        isCounterOpening = false;
+        resistsWindUpHit = hasAttackContact;
         ReadyAttack(comboAttack, false);
         return true;
     }

@@ -58,6 +58,7 @@ public class EnemyAttackData : AttackData
 
     internal int HitWindowCount => hitWindows?.Length ?? 0;
     public override bool HasHitWindow => HitWindowCount > 0;
+    public override bool CanRebound => base.CanRebound && HasHitWindow && NextComboAttack == null;
 
     public override float ActiveStartFrame => TryGetHitWindowRange(out float start, out _) ? start : base.ActiveStartFrame;
     public override float RecoveryStartFrame => TryGetHitWindowRange(out _, out float end) ? end : base.RecoveryStartFrame;

@@ -321,7 +321,8 @@ public class EnemyAIController : MonoBehaviour
 
     /// <summary>뒤로 뛸 동작과 이동할 공간이 있는지 확인</summary>
     private bool CanRetreat(EnemyAttackData retreat, float playerGap) =>
-        Time.time >= nextBackstepTime && motor.GetRetreatDistanceRatio(playerGap, retreat.RetreatMotionDistance) >= 1f;
+        Time.time >= nextBackstepTime && retreat.RetreatMotionDistance > 0f
+        && motor.GetAvailableRetreatDistance(playerGap) >= 2f;
 
     /// <summary>공격 시작 범위에 있는지 확인</summary>
     private bool IsInStartRange(EnemyAttackData attack, float gap, bool isInitiative) =>

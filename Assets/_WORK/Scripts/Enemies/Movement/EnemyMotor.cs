@@ -288,7 +288,7 @@ public class EnemyMotor : KnockbackMotor
     }
 
     /// <summary>retreat 거리 비율 반환</summary>
-    internal float GetRetreatDistanceRatio(float playerGap, float motionDistance)
+    private float GetRetreatDistanceRatio(float playerGap, float motionDistance)
     {
         if (motionDistance <= 0f)
             return 0f;
@@ -297,7 +297,7 @@ public class EnemyMotor : KnockbackMotor
     }
 
     /// <summary>관찰 거리까지 모자란 간격만큼의 거리를 반환</summary>
-    private float GetAvailableRetreatDistance(float playerGap)
+    internal float GetAvailableRetreatDistance(float playerGap)
     {
         // 관찰 거리까지 부족한 간격을 재기
         float desiredDistance = ObservationGap - playerGap;
