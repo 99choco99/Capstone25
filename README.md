@@ -3,7 +3,7 @@
 **검흔**은 적의 연격을 읽고, 마지막 검을 쳐내 반격할 틈을 만드는 1인용 검술 액션 게임입니다.<br>
 먼저 공격할 기회를 잡아도 적이 제때 검을 들면 다시 막힙니다. 검을 주고받으며 상대의 자세를 무너뜨리고 **인살**로 싸움을 끝내는 것이 목표입니다.
 
-**[게임 플레이 영상 · 1분 41초](docs/media/Gumheun-Gameplay.mp4)**　·　[MP4 원본](https://raw.githubusercontent.com/99choco99/Capstone25/develop/docs/media/Gumheun-Gameplay.mp4)　·　[실행·조작](#play)　·　Unity 6.3 LTS / C# / URP / Windows PC
+**[게임 플레이 영상 · 1분 41초](docs/media/Gumheun-Gameplay.mp4)**　·　[MP4 원본](https://raw.githubusercontent.com/99choco99/Capstone25/main/docs/media/Gumheun-Gameplay.mp4)　·　[실행·조작](#play)　·　Unity 6.3 LTS / C# / URP / Windows PC
 
 ![첫 검을 막고, 연격의 마지막 검을 쳐낸 뒤 반격하자 적이 다시 방어하는 실제 교전](docs/media/counter-turn.gif)
 
@@ -273,5 +273,3 @@ Unity **6000.3.9f1**에서 프로젝트를 열고 [00_Init](Assets/_WORK/Scenes/
 **사거리 측정 도구**　[테스트 씬](Assets/_WORK/Scenes/CombatReachTest.unity)에서 공격과 적을 고르고 Play를 누르면 콘솔에 명중 거리 범위가 표시됩니다.
 
 본문의 비교 장면은 해당 조건을 다시 만든 재현입니다. 실제 플레이 및 측정 원리 시각화와 구분해 각 문서에 조건을 기록했습니다.
-
-[리팩토링 버전](https://github.com/99choco99/Capstone25/tree/develop) · [이전 구현 보기](https://github.com/99choco99/Capstone25/tree/053d6c371cfe7072db15f492f78317440f377c95)
