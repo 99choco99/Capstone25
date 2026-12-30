@@ -1,23 +1,277 @@
-# 25Capstone | 1인 개발 3D 검술 액션
+# 검흔 · 3인칭 검술 액션
 
-적의 검을 튕겨 반격 기회를 만들고, 체간을 무너뜨려 인살하는 1인 개발 3D 검술 액션입니다.
+**검흔**은 적의 연격을 읽고, 마지막 검을 쳐내 반격할 틈을 만드는 1인용 검술 액션 게임입니다.<br>
+먼저 공격할 기회를 잡아도 적이 제때 검을 들면 다시 막힙니다. 검을 주고받으며 상대의 자세를 무너뜨리고 **인살**로 싸움을 끝내는 것이 목표입니다.
 
-![검이 방패에 부딪힌 뒤 이어지는 근접 공방](docs/media/guard-exchange.gif)
+**[게임 플레이 영상 · 1분 41초](docs/media/Gumheun-Gameplay.mp4)**　·　[MP4 원본](https://raw.githubusercontent.com/99choco99/Capstone25/develop/docs/media/Gumheun-Gameplay.mp4)　·　[실행·조작](#play)　·　Unity 6.3 LTS / C# / URP / Windows PC
 
-[개발 과정 · Notion](https://app.notion.com/p/430b607c6aa381918b2afedffa53ce5f) · [포트폴리오 기준 소스](https://github.com/99choco99/Capstone25/tree/cfcfb5800c54dd2a79e8157f3ad8de8a678cdcd8)
+![첫 검을 막고, 연격의 마지막 검을 쳐낸 뒤 반격하자 적이 다시 방어하는 실제 교전](docs/media/counter-turn.gif)
 
-**Unity 6.3 LTS · C# · Windows PC.** 공격 판정과 체간 처리, 적의 행동 선택, 사거리 측정 도구, 인살 진행과 카메라 제어를 직접 구현했습니다. 캐릭터 모션에는 외부 애니메이션 에셋을, 카메라와 인살 연출에는 Cinemachine과 Timeline을 사용했습니다.
+00:00 도전 수락　·　00:16 첫 교전　·　00:44 반격과 회피　·　01:00 보스전　·　01:23 인살　·　01:29 보고와 성장
 
-## 대표 문제 해결
+여러 플레이를 이어 편집했습니다. 보스 인살과 완료 보고는 테스트 환경에서 재현했습니다.
 
-| 사례 | 구현과 확인 | 코드 |
+**웹 버전 · 3인 팀**　Unity 클라이언트 전체 담당 (UI, 대화·퀘스트 연동 포함)<br>
+**PC 버전 · 단독 개편**　전투 판정과 적 AI, 사거리 측정 도구, 카메라와 인살 연출<br>
+**플레이 안내**　[도전과 성장](#journey)　·　[공격을 읽는 법](#combat-guide)　·　[적이 거리를 좁히거나 벌리는 이유](#enemy-spacing)　·　[조작법](#play)　·　[개발 배경과 구현](#implementation)
+
+<a id="journey"></a>
+
+## 도전 수락부터 완료 보고까지
+
+1. **도전 수락**　새 게임을 시작하면 고요한 행랑에서 눈앞의 관리자에게 다가가 `F`로 말을 겁니다. 도전을 수락하면 전투 지역으로 이동합니다.
+2. **토벌**　일반 적 8명과 보스 1명을 쓰러뜨립니다. 순서는 자유입니다. 적의 체력을 모두 깎거나 체간 게이지를 채워 자세를 무너뜨린 뒤, 가까이에서 인살 표시가 뜨면 마우스 왼쪽 버튼을 누릅니다.
+3. **보스의 마지막 일격**　보스의 목숨은 두 개입니다. 마지막 목숨을 정면 인살로 끝낼 때는 검을 든 채 잠시 멈춥니다. 표시가 다시 뜨면 왼쪽 버튼을 한 번 더 눌러 직접 마무리합니다.
+4. **보고와 성장**　두 목표를 모두 달성하고 전투 지역의 관리자에게 보고하면 처치 경험치와 별도로 경험치 50을 받습니다. 레벨이 오를 때마다 포인트 1개를 얻습니다. `P`를 눌러 최대 체력, 공격력, 최대 체간 중 하나에 배분합니다.
+
+![보스 인살이 끝나면 토벌 목표가 0/1에서 1/1로 바뀌는 장면](docs/media/boss-input-result.gif)<br>
+보스에게 마지막 일격을 넣고 인살이 끝나면 우측 상단의 보스 처치 수가 `0/1`에서 `1/1`로 바뀝니다. 위 장면은 테스트 환경에서 재현했습니다.
+
+<a id="combat-guide"></a>
+
+## 언제 막고, 언제 반격할까?
+
+정면에서 오는 공격에 오른쪽 버튼을 미리 누르고 있으면 **가드**, 검이 닿기 직전에 누르면 **패링**입니다.<br>
+가드를 계속하면 내 체간이 차서 자세가 무너질 수 있습니다. 패링에 성공하면 내 체간에 쌓이는 피해가 절반으로 줄고, 공격한 적에게도 체간 피해가 들어갑니다.
+
+| 적의 공격 | 대응 | 다음 행동 |
 | --- | --- | --- |
-| 패링 뒤 첫 반격은 확정타여야 할까? | 반동이 끝나기 전에도 적이 새 공격을 보고 가드를 선택할 수 있게 했습니다. 적 3종 × 난수 시드 6개의 동일한 조건에서 즉시 반격을 맞은 횟수는 세 설계에서 18회 → 13회 → 3회였습니다. | [반동 중 가드와 자연 복귀 분기](https://github.com/99choco99/Capstone25/blob/cfcfb5800c54dd2a79e8157f3ad8de8a678cdcd8/Assets/_WORK/Scripts/Enemies/States/EnemyAttackState.cs#L109-L121) |
-| 빠른 칼의 중복·누락 판정 | 한 번의 베기에서 맞은 대상을 기억하고, 타격 구간에는 직전 프레임부터 현재까지 무기 판정점이 지나간 길을 검사합니다. | [무기 궤적 검사](https://github.com/99choco99/Capstone25/blob/cfcfb5800c54dd2a79e8157f3ad8de8a678cdcd8/Assets/_WORK/Scripts/Combat/Weapons/Weapon.cs#L139-L177) |
-| 새 모션의 사거리를 감으로 정하지 않으려면? | 에디터에서 정지한 대상과의 거리를 0.025m씩 바꿔, 타격 구간에 칼날이 먼저 닿는 표본을 찾습니다. 가장 넓은 연속 명중 구간의 중간값을 대표 거리로 씁니다. | [명중 구간을 찾는 루프](https://github.com/99choco99/Capstone25/blob/cfcfb5800c54dd2a79e8157f3ad8de8a678cdcd8/Assets/_WORK/Scripts/Combat/Editor/CombatReachBaker.cs#L39-L76) |
+| 일반 연격의 첫 타와 중간 타 | 가드하거나 패링합니다. | 쳐내도 적이 튕겨 나가지 않습니다. 다음 검에 대비합니다. |
+| 일반 단타 또는 연격의 막타 | 검이 닿을 때 패링합니다. | 적이 반동으로 물러나면 첫 평타로 반격할 수 있습니다. |
+| 강공격 | 위협 표식이 없으면 가드와 패링이 모두 가능합니다. | 막아도 크게 밀릴 수 있고, 패링해도 적이 튕겨 나가지 않습니다. |
+| 붉은 느낌표와 경고음으로 예고하는 위협 공격 | 가드와 패링이 통하지 않습니다. | `Shift`를 짧게 눌러 뒤로 피합니다. |
 
-## Dialogue & Quest Graph 사용 사례
+![붉은 느낌표가 뜨자 플레이어가 뒤로 물러나 위협 공격을 피하는 장면](docs/media/warning-evade.gif)
 
-NPC의 대화와 수락·거절, 전투 목표, 완료 보고와 보상 순서는 별도로 제작한 Unity 패키지 **Dialogue & Quest Graph**에서 편집했습니다. 25Capstone은 적 사망을 퀘스트 이벤트로 전달하고, 플레이어가 목표 달성 후 NPC에게 보고하면 게임의 경험치 지급 메서드를 실행합니다.
+**가드 버튼을 연타할수록 패링이 어려워집니다.** 첫 입력의 패링 시간은 0.15초입니다. 검이 닿기 전에 [0.6초 이내의 간격으로 계속 누르면](Assets/_WORK/Scripts/Player/Combat/PlayerGuardTiming.cs#L22-L47) 두 번째는 0.075초, 세 번째는 0.05초로 줄고 네 번째부터는 가드만 됩니다. 패링에 성공하면 연타 횟수를 초기화합니다.
 
-[게임의 퀘스트 그래프](https://github.com/99choco99/Capstone25/blob/b8274bdc3889e54a60a5a92f3d3b1939ebd5a364/Assets/_WORK/Data/DialogueQuest/Graphs/Quest.asset) · [패키지 저장소](https://github.com/99choco99/Dialogue-Quest-Graph) · [패키지 릴리스와 설치 방법](https://github.com/99choco99/Dialogue-Quest-Graph/releases/tag/v1.1.0)
+<a id="enemy-spacing"></a>
+
+## 적이 거리를 좁히거나 벌리는 이유
+
+**멀리서 마주쳤을 때**　지금 거리에서 돌진만 닿아도 창병은 바로 돌진하거나, 한 걸음 더 다가와 찌르기로 바꿀 수 있습니다.
+
+**시야에서 사라졌을 때**　벽 뒤로 숨으면 적은 벽 너머의 움직임을 따라오지 않습니다. [마지막으로 확인한 위치](Assets/_WORK/Scripts/Enemies/Perception/EnemySense.cs#L128-L161)를 기억하는 동안만 [그 지점까지 추격하거나 자리를 지킵니다](Assets/_WORK/Scripts/Enemies/AI/EnemyAIController.cs#L79-L94).
+
+**연격이 끝났을 때**　적이 마지막 검을 거두기 시작하면 회수 동작을 포함해 [1.5초 동안 새 선제공격을 시작하지 않습니다](Assets/_WORK/Scripts/Enemies/AI/EnemyAIController.cs#L355-L366). 동작을 마친 적은 그사이에도 방어할 수 있습니다. 검을 막거나 쳐낸 뒤의 대응은 이 제한을 받지 않습니다.
+
+**벽으로 몰았을 때**　가까이서 다음 공격을 기다리는 적은 뒤로 뛸 공간부터 살핍니다. 2m도 물러날 수 없다면 제자리에서 뛰는 대신 옆으로 돌거나 기다립니다. 2m는 점프를 허용하는 최소 거리입니다. 실제로 물러나는 거리는 뒤쪽 공간과 상대와의 간격에 따라 달라집니다.
+
+<details>
+<summary>거리 조정과 이동 규칙을 정한 근거</summary>
+
+창병의 긴 무기를 살리고 싶었지만, 판정 반경까지 키우면 옆으로 피한 상대도 맞을 수 있었습니다. 그래서 **무기가 닿는 범위는 그대로 두고 일반 선제공격을 고를 수 있는 거리**만 늘렸습니다.
+
+같은 창병과 플레이어를 5.2m 떨어뜨려 놓고 찌르기를 재현했습니다.
+
+| 기존 기준: 3.11m까지 접근 | 변경 기준: 4.03m에서 찌르기 |
+| --- | --- |
+| ![거리를 좁혀 3.11m에서 찌르는 창병](docs/media/spear-close.gif) | ![같은 찌르기를 4.03m에서 시작하는 창병](docs/media/spear-far.gif) |
+
+타격 구간이 있는 공격의 [선제공격 상한](Assets/_WORK/Scripts/Enemies/Data/EnemyAttackData.cs#L95-L112)을 최소·최대 명중 거리 사이의 50% 지점에서 75% 지점으로 옮겼습니다. 예를 들어 1~4m에서 닿는 공격은 2.5m 대신 3.25m부터 후보에 들어갑니다. 그 거리에서 반드시 공격하지는 않습니다. 가드 직후와 패링 반격에는 중간값을 씁니다.
+
+**선제공격 거리 상한만 바꾼 플레이모드 비교**　30fps에서 적 5종, 배치 거리 6개, 같은 난수 시드 12개로 정지와 후퇴를 각각 360회씩 시험했습니다. 후퇴 조건에서는 적이 첫 공격을 시작한 직후 상대를 무적 없이 최대 0.75m 뒤로 옮겼습니다.
+
+| 첫 공격 | 기존 50% | 변경 75% |
+| --- | ---: | ---: |
+| 정지한 상대와의 평균 공격 시작 간격 | 2.77m | 2.98m |
+| 정지한 상대에게 빗나감 | 0 / 360 | 0 / 360 |
+| 물러난 상대에게 빗나감 | 0 / 360 | 48 / 360 |
+| 정지한 상대에게 돌진으로 시작 | 190 / 360 | 155 / 360 |
+| 그중 6.5m에서 출발해 돌진으로 시작 | 54 / 60 | 60 / 60 |
+
+먼 거리에서 공격할 수 있는 대신 상대가 물러나면 더 자주 빗나갔습니다. 전체 돌진은 줄었지만 6.5m에서 출발할 때는 오히려 돌진만 나왔습니다. 이 결과를 보고 [첫 공격을 고르는 방식](#enemy-ai)을 별도로 비교했습니다.
+
+**벽 앞의 이동**　[뒤점프](Assets/_WORK/Scripts/Enemies/Movement/EnemyMotor.cs#L284-L320)는 평소 거리를 회복하는 데 필요한 만큼만 뒤쪽 길을 확인합니다. 벽이 있으면 경계에서 여유를 빼고, 남은 거리에 맞춰 모션의 이동량을 조절합니다. [근접 대기 중](Assets/_WORK/Scripts/Enemies/AI/EnemyAIController.cs#L113-L160) 뒤점프를 할 수 없다면 50% 확률로 옆걸음을 한 번 시도합니다.
+
+벽을 돌아서도 목적지에는 갈 수 있지만, 그동안 플레이어와의 간격이 달라집니다. 그래서 [옆걸음](Assets/_WORK/Scripts/Enemies/Movement/EnemyMotor.cs#L234-L278)은 플레이어를 중심으로 좌우 30° 지점 중 한쪽을 먼저 고릅니다. `NavMeshAgent.Raycast`로 직선이 막히지 않았는지, `CalculatePath`와 `PathComplete`로 끝까지 갈 수 있는지 확인합니다. 막히면 반대쪽을 살핍니다.
+
+</details>
+
+<a id="implementation"></a>
+
+## 개발 배경과 구현
+
+[방어와 반동](#defense)　·　[적 AI](#enemy-ai)　·　[공격 판정](#hit)　·　[사거리 측정](#reach)　·　[인살](#finish)　·　[카메라](#camera)　·　[대화·퀘스트](#quest)
+
+### 전투를 다시 만든 이유
+
+〈세키로〉에서 몰아치던 적이 한발 물러났다가 제 검을 받아치는 모습이 인상적이었습니다. 그 공방을 직접 만들어 보고 싶었습니다.
+
+첫 웹 RPG(2025.02–11)에서는 거래와 장비, 스킬을 늘리는 동안 정작 전투가 단조로워졌습니다. 방어 규칙 하나를 고치려 해도 여러 행동의 코드를 함께 수정해야 했습니다.<br>
+PC 버전(2026.08–12)에서는 거래와 인벤토리를 덜어 내고 **한 번의 교전에서 공격권이 어떻게 바뀌는가**에 집중했습니다. 플레이어의 입력과 실행을 나눴던 것처럼, 적도 행동을 고르는 AI와 동작을 실행하는 상태로 나눴습니다.
+
+캐릭터 동작은 [ARPGPack 등 외부 모션](Assets/ImportAsset/Animation/ARPGPack)을 사용하고, 카메라와 인살 연출은 Cinemachine과 Timeline으로 제어했습니다.
+
+별도 멀티플레이 테스트 서버(Node.js, Socket.IO)는 GPT와 함께 구현했습니다. 데이터베이스는 담당하지 않았습니다. 가드 파동 셰이더는 GPT가 구현했고, 전투 코드 리팩토링과 검증에도 GPT를 활용했습니다.
+
+## 공격을 읽는 시점과 막았다고 판정하는 시점
+
+헛스윙에도 적은 검을 들어 대비할 수 있습니다. 하지만 검이 닿지 않았다면 패링으로 공격자를 밀어내거나 반격 기회를 얻어서는 안 됩니다. 그래서 **행동 선택, 모션 실행, 접촉 결과**를 분리했습니다.
+
+| 한 번의 교전 | 어디에서 결정하는가 |
+| --- | --- |
+| 플레이어가 공격을 확정합니다. | [PlayerCombat](Assets/_WORK/Scripts/Player/Combat/PlayerCombat.cs#L51-L59)이 취소 시점이 지난 뒤 첫 타격 예정 시각을 한 번 알립니다. |
+| 적이 방어 여부를 고릅니다. | [EnemyDefenseDecision](Assets/_WORK/Scripts/Enemies/AI/EnemyDefenseDecision.cs#L39-L65)은 공격 번호별로 결정을 기억합니다. 대기와 추격 중에는 [EnemyAIController](Assets/_WORK/Scripts/Enemies/AI/EnemyAIController.cs#L79-L107)가 행동을 고르고 [EnemyGroundedState](Assets/_WORK/Scripts/Enemies/States/EnemyGroundedState.cs#L30-L66)가 실행합니다. |
+| 검이 닿습니다. | [수비자의 피격 처리](Assets/_WORK/Scripts/Combat/Actors/LivingEntity.cs#L89-L126)에서 실제 방어 결과와 체간 변화를 정합니다. [공격 상태](Assets/_WORK/Scripts/Enemies/States/EnemyAttackState.cs#L205-L225)는 결과에 따라 연격을 잇거나 반동을 시작합니다. |
+| 적의 자세가 무너집니다. | [UI](Assets/_WORK/Scripts/Presentation/UI/HUD/EnemyUI.cs#L24-L40)는 체간 변화를 표시합니다. 인살로 [실제 처치](Assets/_WORK/Scripts/Enemies/Enemy.cs#L135-L162)가 끝나야 퀘스트 목표가 갱신됩니다. |
+
+이렇게 나누니 적이 방어를 **고르는 확률**은 AI에서, 반동 중에도 방어를 **시작할 수 있는지**는 [공격 상태](Assets/_WORK/Scripts/Enemies/States/EnemyAttackState.cs#L108-L121)에서 바꿀 수 있습니다.
+
+---
+
+<a id="defense"></a>
+
+## 01　방어와 반동 · 첫 패링에 연격이 끊기지 않도록
+
+패링해도 체간 피해만 쌓이면 계속 막아야 했습니다. 반대로 매번 적을 튕겨 내자 첫 검만 쳐내도 연격 전체가 끊겼습니다.
+
+![방패병의 첫 검을 쳐내도 남은 두 타가 이어지는 조건 재현](docs/media/first-parry-continue.gif)
+
+연격을 끝까지 읽은 보상으로 반격할 틈을 주고 싶었습니다. 그래서 적의 일반 공격 데이터에서 다음 동작을 가리키는 `NextComboAttack`이 비어 있으면 단타나 막타로 보고 반동을 줍니다. 공격마다 별도로 ‘패링하면 끊긴다’는 설정을 둘 필요가 없습니다. 강공격과 위협 공격의 차이는 [공격별 대응표](#combat-guide)에서 볼 수 있습니다.
+
+멀리서 쳐냈을 때는 첫 반격이 닿지 않았습니다. 평소 사거리는 그대로 두고, 방금 튕겨 낸 적을 락온한 채 쓰는 [첫 반격만 전진 거리를 보정](Assets/_WORK/Scripts/Player/States/PlayerAttackState.cs#L215-L253)했습니다. 반대로 가까이서 매번 맞던 적은 반동 중에도 방어를 준비할 수 있게 했습니다.
+
+**적이 플레이어의 검을 쳐내면** 평타 연격 중에도 플레이어가 튕겨 나갑니다. 적은 이때 반격 기회만 예약합니다. 플레이어가 반동에서 복귀하고 최소 대기 시간이 지나면 그때의 거리로 공격을 고릅니다. 닿을 기술이 없으면 예약을 취소합니다.
+
+[적의 반동 조건](Assets/_WORK/Scripts/Enemies/Data/EnemyAttackData.cs#L59-L61) · [반동 중 방어](Assets/_WORK/Scripts/Enemies/States/EnemyAttackState.cs#L108-L121) · [첫 반격 18회 비교](docs/Combat.md#case-6) · [적의 반격 예약](Assets/_WORK/Scripts/Enemies/AI/EnemyAIController.cs#L167-L191)
+
+### 가드에 성공했는데 불꽃이 검과 떨어져 보였던 이유
+
+![같은 방어 자세에서 몸통 접촉점과 수비자의 검에 각각 불꽃을 표시한 재현](docs/media/guard-location-test.gif)
+
+몸 앞에 둔 가드 전용 콜라이더에 먼저 닿으면 검을 막기도 전에 불꽃이 튀었습니다. 판정을 몸통 하나로 합친 뒤에도 그 자리에 불꽃을 내면 검에서 멀어 보였습니다. 위 장면에서는 **같은 가드 결과에서 표시 위치만** 바꿨습니다.
+
+직격은 몸통에 닿은 곳에 피를 냅니다. 가드와 패링은 그 지점에서 가장 가까운 수비자의 무기 판정점에 불꽃을 냅니다. 강공격을 막을 때는 패링과 같은 큰 불꽃을 쓰고 소리로 구분합니다. [카메라 진동과 소리](Assets/_WORK/Scripts/Combat/Feedback/CombatFeedback.cs#L36-L98)도 같은 결과를 읽고, [히트스톱](Assets/_WORK/Scripts/Combat/Feedback/HitStopManager.cs#L38-L75)은 게임 속도를 낮춰도 정해진 시간에 끝나도록 실제 경과 시간을 씁니다.
+
+---
+
+<a id="enemy-ai"></a>
+
+## 02　적 AI · 한 걸음 더 다가오면 첫 공격도 달라집니다
+
+멀리서 닿는 기술이 돌진 하나라면 가중치를 낮춰도 소용이 없습니다. 절반은 한 걸음 더 접근하게 했지만, 가까워진 뒤에도 방금 미룬 돌진이 다시 뽑혔습니다.
+
+![같은 창병이 6.5m에서 출발해 돌진을 다시 뽑는 경우와 찌르기를 선택하는 경우 비교 재현](docs/media/ai-first-choice.gif)
+
+일반 선제공격 후보가 하나뿐이고 더 다가가면 다른 기술이 닿을 때만 이 선택을 합니다. 상대도 움직이므로 **도착한 거리에서 다시 고르되 미룬 기술은 제외**합니다. [공격 선택](Assets/_WORK/Scripts/Enemies/AI/EnemyAIController.cs#L219-L269)과 [거리별 실험](docs/EnemyAI.md#case-6)에서 조건을 확인할 수 있습니다.
+
+**후보에서 미룬 기술만 제외한 비교**　앞선 [거리 조정 시험](#enemy-spacing)과 달리 시작 상한은 75%, 추가 접근 확률은 50%로 고정했습니다. 정지한 상대와 6.5m 떨어져 출발한 일반 적 4종과 보스를 각각 100회씩 비교했습니다. 더 접근한 230회 중 미룬 기술의 재선택은 132회에서 0회로 줄었습니다. 전체 500회의 돌진 시작도 **402회에서 270회**로 줄었습니다.<br>
+상대가 물러난 별도 시험에서는 360회 중 헛공격이 51회에서 62회로 늘었습니다. 그래도 플레이어가 돌진 하나만 기다리면 되는 전투를 피하고 싶었습니다.
+
+### 검을 드는 순간부터 반응하면 취소한 공격에도 속습니다
+
+접촉을 기다리면 늦고, 애니메이션의 `Attack` 태그는 취소할 수 있는 준비 동작에도 붙어 있었습니다. 그래서 첫 타격 판정을 열기 전에 **공격이 확정되는 시점**을 따로 두었습니다.
+
+| [플레이어 평타 2타](Assets/_WORK/Data/Player/Attacks/NormalAttack/NormalAttack2.asset#L27-L28) | 적이 받는 정보 |
+| --- | --- |
+| 9프레임 전에 취소 | 확정 신호 없음 |
+| 9프레임에 공격 확정 | 첫 판정 예정 시각 전달. 사거리와 방향 등 조건이 맞으면 방어 여부를 선택 |
+| 14프레임부터 타격 검사 | 실제 접촉한 경우에만 피격·가드·패링 결과 발생 |
+
+매 프레임 방어 여부를 다시 뽑으면 준비 동작이 긴 공격일수록 적에게 유리합니다. 그래서 공격마다 한 번만 고르고, [방어하지 않기로 한 결정도 기억합니다](Assets/_WORK/Scripts/Enemies/AI/EnemyDefenseDecision.cs#L39-L65).
+
+[공격을 감지하는 조건](Assets/_WORK/Scripts/Enemies/Perception/EnemyAttackObserver.cs#L69-L121) · [반격을 예약하는 이유](docs/EnemyAI.md#case-3) · [AI 판단 흐름](docs/EnemyAI.md)
+
+---
+
+<a id="hit"></a>
+
+## 03　공격 판정 · 빠르게 지나간 검을 놓치지 않도록
+
+검을 내밀고 거두는 동안 같은 적이 두 번 맞았습니다. 모션 전체에서 한 번만 허용하자 이번에는 양손의 검이 모두 닿아도 한쪽의 피해가 사라졌습니다.
+
+그래서 [검마다 적용할 타격 구간을 고르고](Assets/_WORK/Scripts/Enemies/Combat/EnemyCombat.cs#L109-L121) [각 구간의 HashSet에 맞은 상대를 기록](Assets/_WORK/Scripts/Enemies/Combat/EnemyCombat.cs#L143-L150)했습니다. [쌍검 검증](docs/HitDetection.md#case-4)에서 두 검의 구간이 18~35프레임으로 같아도 각각 한 번씩 피해가 들어갔습니다.
+
+![같은 거리와 30fps에서 창 돌진이 빗나가던 경우와 자세·판정 주기를 고친 뒤 명중한 경우](docs/media/fixed-30-duel.gif)
+
+칼날에 둔 점의 이전 위치와 현재 위치를 잇자 눈에 띄던 누락은 줄었습니다. 그런데 30fps에서는 **손의 중간 자세가 빠져** 두 점을 이은 직선이 몸 밖을 지나기도 했습니다.
+
+판정만 자주 하면 같은 손 위치를 다시 읽을 뿐입니다. 그래서 화면과 별개로 1/60초마다 자세를 갱신하고 타격 구간에 해당하는 경로만 검사했습니다.<br>
+**개발 중 플레이모드 비교** · 정면에 선 상대를 향해 설정 거리에서 단독 공격했습니다. 같은 98개 조합을 조건별로 한 번씩 시험했습니다.
+
+| 모사한 렌더링 간격 | 화면 주기로 갱신한 경우의 미접촉 | 고정 주기로 갱신한 경우의 미접촉 |
+| --- | ---: | ---: |
+| 15fps | 32 / 98 | 0 / 98 |
+| 30fps | 1 / 98 | 0 / 98 |
+| 60fps | 0 / 98 | 0 / 98 |
+
+공격 59개와 상대의 조합에 대한 판정 시험입니다. 실제 교전의 명중률이나 빌드 성능을 측정한 수치는 아닙니다.
+
+[경로 검사](Assets/_WORK/Scripts/Combat/Weapons/Weapon.cs#L136-L197) · [고정 주기 갱신](Assets/_WORK/Scripts/Enemies/Animation/EnemyAnimationEventHandler.cs#L41-L53) · [중복 피격 비교](docs/HitDetection.md#case-1) · [창날 궤적과 검증 조건](docs/HitDetection.md#case-5)
+
+---
+
+<a id="reach"></a>
+
+## 04　사거리 측정 · 다음 검이 닿을 간격부터 잽니다
+
+적마다 어울리는 공격 모션을 바꿔 끼울 때마다 사거리를 감으로 다시 맞춰야 했습니다. 모션 자체가 닿는 거리와 앞 타격이 밀어낸 거리를 구분하려고 공격 하나씩 사거리를 재는 도구를 만들었습니다.
+
+![측정 원리 시각화. 평타 1타의 실제 궤적에 비교용 몸통과 25cm 눈금을 표시](docs/media/reach-preview.gif)
+
+위는 평타 1타의 궤적에 측정 과정을 덧그린 장면입니다. 한 번 기록한 궤적을 25cm씩 옮겨 정지한 몸통과 겹치는지 검사합니다. 최소·최대 명중 거리의 평균이 **다음 타의 목표 간격**입니다.
+
+평타 2타의 양 끝은 1.00m와 2.25m였습니다. 1타를 1.20m에서 막으면 기본 넉백은 **1.625 − 1.20 = 0.425m**입니다. 중간값은 계산한 거리로, 명중을 보장하지 않습니다.
+
+[측정 코드](Assets/_WORK/Scripts/Combat/CombatReachBaker.cs#L115-L138) · [연격에 적용한 예](docs/CombatReach.md#case-2) · [측정 원리와 한계](docs/CombatReach.md#case-3)
+
+---
+
+<a id="finish"></a>
+
+## 05　인살 · 보스에게 마지막 검을 내리는 순간은 플레이어가 정합니다
+
+![보스 인살 재현. 첫 일격 뒤 검을 든 자세로 대기하다 두 번째 입력에 맞춰 마무리](docs/media/boss-final-input.gif)
+
+천천히 재생하자 동작이 매끄럽지 않았고, Timeline을 일시 정지하자 두 인물이 기본 자세로 돌아갔습니다.<br>
+마지막 베기 직전의 자세를 먼저 적용하고 **두 인물이 공유하는 재생 그래프의 속도만 0**으로 바꿨습니다. 앞선 입력을 비우고 새 입력으로 재개해, 연출이 끝까지 진행된 경우에만 목숨을 차감합니다.
+
+[입력 대기와 재개](Assets/_WORK/Scripts/Player/Execution/BossDeathblow.cs#L120-L152) · [시작 위치 재검사](Assets/_WORK/Scripts/Player/Execution/PlayerExecution.cs) · [자세가 풀리던 장면과 비교](docs/Deathblow.md#case-4)
+
+---
+
+<a id="camera"></a>
+
+## 06　전투 카메라 · 플레이어의 등 뒤에 가린 검을 드러냅니다
+
+적과 플레이어 사이로 시선을 돌려도 두 인물이 화면에서 함께 움직일 뿐이었습니다. 가려진 검을 보려면 카메라가 바라보는 곳보다 **바라보는 위치**를 바꿔야 했습니다.
+
+![같은 거리에서 시점을 높이자 플레이어 뒤에 가려졌던 적이 드러나는 구도 재현](docs/media/camera-height-test.gif)
+
+카메라에서 두 인물을 바라본 수직 각도의 차이가 12°보다 작으면 Cinemachine 공전 궤도를 따라 시점을 올리고, 크면 내립니다. 계단 위의 적은 이미 높이 보이므로 플레이어가 올려다보는 각도만큼 상승 한도를 낮춥니다.
+
+[높이 계산](Assets/_WORK/Scripts/Presentation/Camera/CombatCamera.cs#L239-L285) · [두 각도를 재는 위치](docs/Camera.md#case-1) · [인살 카메라로 전환](docs/Camera.md#case-3)
+
+---
+
+<a id="quest"></a>
+
+## 대화와 퀘스트 · 전투 결과를 보상으로 연결하기
+
+별도로 만든 **Dialogue & Quest Graph** 패키지에서 도전의 수락·거절과 목표, 보상 순서를 편집했습니다.<br>
+적을 쓰러뜨릴 때 받는 [처치 경험치](Assets/_WORK/Scripts/Enemies/Enemy.cs#L146-L162)와 별개로, 두 목표를 달성하고 [관리자에게 보고](Assets/_WORK/Scripts/DialogueQuest/NPC/NPC.cs#L61-L68)하면 경험치 50을 받습니다.
+
+[게임에 적용한 퀘스트 그래프](Assets/_WORK/Data/DialogueQuest/Graphs/Quest.asset) · [패키지 저장소](https://github.com/99choco99/Dialogue-Quest-Graph) · [패키지 릴리스와 설치 방법](https://github.com/99choco99/Dialogue-Quest-Graph/releases/tag/v1.1.0)
+
+<a id="play"></a>
+
+## 실행과 조작
+
+Unity **6000.3.9f1**에서 프로젝트를 열고 [00_Init](Assets/_WORK/Scenes/00_Init.unity) 씬을 실행합니다.
+
+| 동작 | 키보드와 마우스 |
+| --- | --- |
+| 이동 및 시점 조절 | `WASD` 이동, 마우스로 시점 조절 |
+| 락온 | 휠 클릭으로 지정하거나 해제, 락온 중 마우스를 좌우로 움직여 대상 변경 |
+| 공격 및 인살 | 왼쪽 클릭 |
+| 가드 및 패링 | 오른쪽 버튼 유지, 공격이 닿기 직전에 누르면 패링 |
+| 회피 및 질주 | `Shift`를 짧게 누르면 뒤로 회피, 락온 해제 상태에서 이동하며 길게 누르면 질주 |
+| 점프 및 대화 | `Space` 점프, `F` 상호작용 및 대화 진행 |
+| 능력치 및 설정 | `P` 능력치, `O` 설정, `Esc` 메뉴 또는 창 닫기 |
+
+**사거리 측정 도구**　[테스트 씬](Assets/_WORK/Scenes/CombatReachTest.unity)에서 공격과 적을 고르고 Play를 누르면 콘솔에 명중 거리 범위가 표시됩니다.
+
+본문의 비교 장면은 해당 조건을 다시 만든 재현입니다. 실제 플레이 및 측정 원리 시각화와 구분해 각 문서에 조건을 기록했습니다.
+
+[리팩토링 버전](https://github.com/99choco99/Capstone25/tree/develop) · [이전 구현 보기](https://github.com/99choco99/Capstone25/tree/053d6c371cfe7072db15f492f78317440f377c95)
